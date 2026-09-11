@@ -1,0 +1,216 @@
+{{ define "content" }}
+
+{{/* Three steps, one above the other, each the full width of the page: the
+     addresses are what this page is about, and a column would cut the long
+     ones short. ① is where it goes and how, ② is the link that makes, redrawn
+     as it is typed, and ③ saves exactly that. The random name is drawn when
+     the page is made (see suggestSlug) and ③ keeps it, but ② shows it only
+     once everything that must be filled in has been (FormComplete): before
+     that a placeholder stands in its place, so that nothing looks made before
+     it is. preview.js keeps ③ switched off for as long as the placeholder
+     shows; without it the server refuses the empty form as before.
+
+     Each step is titled by what is done in it, so the first title is the
+     destination field's own label; the page's heading is for screen readers. */}}
+<form method="post" action="/manage/links">
+  <h1 class="visually-hidden">Shorten a link</h1>
+  <div class="steps">
+
+    <section class="cell start end step">
+      <h2 class="step-title"><span class="step-no">1</span><label for="target_url">Where should it go?</label></h2>
+
+      {{ if .FormError }}<p class="notice bad">{{ .FormError }}</p>{{ end }}
+
+      <div class="field">
+        <input type="text" id="target_url" name="target_url" class="input-lg" required maxlength="4096"
+               value="{{ .Form.target_url }}"
+               placeholder="https://www.example.org/a/very/long/address"
+               autocapitalize="none" spellcheck="false"
+               data-validate="url" aria-describedby="target_url-hint">
+        <p class="hint" id="target_url-hint" aria-live="polite">Paste the full address. https:// is assumed if you leave it off.</p>
+      </div>
+
+      <input type="hidden" name="suggested" value="{{ .Suggested }}">
+
+      {{/* Folded away until wanted: most links need only an address. It opens
+           by itself when it holds something (FormOpen), so a form sent back
+           after a rejection never hides the field the complaint is about. */}}
+      <details class="more"{{ if .FormOpen }} open{{ end }}>
+        <summary>Custom name, expiry and notes</summary>
+
+        <div class="row settings">
+          <div class="field">
+            <label for="slug">Custom name</label>
+            <input type="text" id="slug" name="slug" class="mono" maxlength="64"
+                   value="{{ .Form.slug }}"
+                   placeholder="{{ .Suggested }}"
+                   autocapitalize="none" spellcheck="false"
+                   data-validate="slug" aria-describedby="slug-hint">
+            <p class="hint" id="slug-hint" aria-live="polite">Leave it empty to keep the random name shown in step 2 once the address is filled in. Letters, digits, hyphens and underscores; capitals are kept as you write them, but the link works whatever case it is typed in. Names are never reused.</p>
+          </div>
+          <div class="field">
+            <label for="expiry">Expires</label>
+            <select id="expiry" name="expiry" data-toggles="expires-on-field" data-toggle-when="custom">
+              <option value="never" {{ if eq .Form.expiry "never" }}selected{{ end }}>never</option>
+              <option value="1h" {{ if eq .Form.expiry "1h" }}selected{{ end }}>in an hour</option>
+              <option value="1d" {{ if eq .Form.expiry "1d" }}selected{{ end }}>tomorrow</option>
+              <option value="1w" {{ if eq .Form.expiry "1w" }}selected{{ end }}>in a week</option>
+              <option value="1m" {{ if eq .Form.expiry "1m" }}selected{{ end }}>in a month</option>
+              <option value="1y" {{ if eq .Form.expiry "1y" }}selected{{ end }}>in a year</option>
+              <option value="custom" {{ if eq .Form.expiry "custom" }}selected{{ end }}>on a set date</option>
+            </select>
+          </div>
+          <div class="field" id="expires-on-field" hidden>
+            <label for="expires_on">Expiry date</label>
+            <input type="date" id="expires_on" name="expires_on"
+                   value="{{ .Form.expires_on }}" min="{{ .MinExpiry }}"
+                   data-validate="future-date" aria-describedby="expires_on-hint">
+            <p class="hint" id="expires_on-hint" aria-live="polite">The link stops working at the end of this day.</p>
+          </div>
+        </div>
+
+        <div class="field">
+          <label for="notes">Notes</label>
+          <textarea id="notes" name="notes" aria-describedby="notes-hint" maxlength="2000"
+                    placeholder="What this link is for, and anything a colleague would need to know later">{{ .Form.notes }}</textarea>
+          <p class="hint" id="notes-hint">For you and your colleagues only. Notes are never shown to anyone following the short link.</p>
+        </div>
+      </details>
+    </section>
+
+    {{/* The placeholder that stands where the name and the destination will
+         go. The size class is that of the real address all the same, so the
+         name appears at the size the placeholder held rather than jumping. */}}
+    {{ $ph := "…" }}
+    {{ $slug := or .Form.slug .Suggested }}
+    <section class="cell start end on-field step" data-preview data-suggested="{{ .Suggested }}" data-placeholder="{{ $ph }}">
+      <h2 class="step-title"><span class="step-no">2</span>Check the preview</h2>
+
+      <p class="token token--lg {{ fit (print .BaseURL "/" $slug) }}" data-preview-token><span class="origin">{{ .BaseURL }}/</span><span data-preview-slug{{ if not .FormComplete }} class="is-placeholder"{{ end }}>{{ if .FormComplete }}{{ $slug }}{{ else }}{{ $ph }}{{ end }}</span></p>
+
+      <dl class="preview-facts">
+        <div>
+          <dt>Goes to</dt>
+          <dd data-preview-target data-empty-text="{{ $ph }}"{{ if not .Form.target_url }} class="is-empty"{{ end }}>{{ or .Form.target_url $ph }}</dd>
+        </div>
+        <div>
+          <dt>Expires</dt>
+          <dd data-preview-expiry>{{ template "expiry-label" . }}</dd>
+        </div>
+      </dl>
+    </section>
+
+    {{/* The one button, on a band of its own in the colour of the "Created."
+         that follows it. The ring is decoration beside a button that already
+         says what it does, so it is hidden from screen readers. It is never
+         disabled here: only preview.js switches it off, and only preview.js
+         could switch it back on. */}}
+    <div class="cell start end step step-go">
+      <div class="go-row">
+        <span class="step-no" aria-hidden="true">3</span>
+        <button type="submit" class="button-go" data-preview-go>Create link</button>
+        <p class="go-note">Saves the link exactly as previewed. The name is then reserved for good: a link can be withdrawn later, but its name is never handed out again.</p>
+      </div>
+    </div>
+
+  </div>
+</form>
+
+<section class="wrap section">
+  <h2>Your links</h2>
+
+  <div class="toolbar">
+    <form method="get" action="/manage/" data-live-search="results">
+      <div class="search-box">
+        <input type="search" name="q" value="{{ .Query }}"
+               placeholder="Search names, addresses and notes"
+               aria-label="Search links" autocomplete="off">
+        {{ template "icon-search" }}
+      </div>
+      {{ if .AllScope }}<input type="hidden" name="scope" value="all">{{ end }}
+
+      <label class="visually-hidden" for="sort">Order</label>
+      <select id="sort" name="sort" class="sort">
+        <option value="newest" {{ if eq .Sort "newest" }}selected{{ end }}>Newest first</option>
+        <option value="visits" {{ if eq .Sort "visits" }}selected{{ end }}>Most visited</option>
+        <option value="unused" {{ if eq .Sort "unused" }}selected{{ end }}>Least used</option>
+      </select>
+
+      <button type="submit" class="button ghost">Search</button>
+    </form>
+
+    {{ if .User.IsAdmin }}
+      {{ if .AllScope }}
+        <a class="scope-link" href="/manage/?sort={{ .Sort }}{{ if .Query }}&amp;q={{ .Query }}{{ end }}">Show only mine</a>
+      {{ else }}
+        <a class="scope-link" href="/manage/?scope=all&amp;sort={{ .Sort }}{{ if .Query }}&amp;q={{ .Query }}{{ end }}">Show everyone's</a>
+      {{ end }}
+    {{ end }}
+  </div>
+
+  <div id="results" aria-live="polite">
+    {{ template "results" . }}
+  </div>
+</section>
+
+{{ end }}
+
+{{ define "results" }}
+{{ if .Links }}
+  <p class="tally">
+    {{ .Count }} link{{ if ne .Count 1 }}s{{ end }}
+    {{- if .Query }} matching “{{ .Query }}”{{ end }}
+    {{- if .AllScope }}, everyone's{{ end }}
+    {{- if eq .Sort "visits" }}, most visited first
+    {{- else if eq .Sort "unused" }}, least used first
+    {{- end }}
+    {{- if .Capped }}. Showing the first {{ .Count }} — narrow the search to see others{{ end }}
+  </p>
+  <div class="register">
+    {{ range .Links }}
+      <article class="entry{{ if or .Disabled (.Expired $.Now) }} is-retired{{ end }}">
+        <div class="entry-body">
+          <div class="entry-head">
+            <a class="token" id="u-{{ .Slug }}" href="/manage/links/{{ .Slug }}"><span class="origin">{{ $.BaseURL }}/</span>{{ .Display }}</a>
+            {{ if .Disabled }}<span class="state retired">withdrawn</span>
+            {{ else if .Expired $.Now }}<span class="state expired">expired</span>{{ end }}
+          </div>
+          {{ if .Notes }}<p class="notes">{{ truncate 140 .Notes }}</p>{{ end }}
+          <p class="destination">{{ truncate 110 .TargetURL }}</p>
+
+          <ul class="meta">
+            {{ if eq $.Sort "unused" }}
+              <li>{{ if .LastHitAt }}last used {{ optdate .LastHitAt }}{{ else }}never used{{ end }}</li>
+            {{ else }}
+              <li>created {{ date .CreatedAt }}</li>
+            {{ end }}
+            {{ if .ExpiresAt }}<li>expires {{ optdate .ExpiresAt }}</li>{{ end }}
+            {{ if $.AllScope }}<li>by {{ .CreatedByName }}</li>{{ end }}
+          </ul>
+        </div>
+
+        <div class="entry-side">
+          <p class="count"><span class="num">{{ .HitCount }}</span> visit{{ if ne .HitCount 1 }}s{{ end }}</p>
+          <button type="button" class="button ghost small" data-copy="u-{{ .Slug }}" hidden>{{ template "icon-copy" }}{{ template "icon-check" }}<span class="label">Copy</span></button>
+        </div>
+      </article>
+    {{ end }}
+  </div>
+{{ else }}
+  <p class="empty">
+    {{ if .Query }}Nothing matched “{{ .Query }}”.{{ else }}No links yet. Paste an address above to make your first one.{{ end }}
+  </p>
+{{ end }}
+{{ end }}
+
+{{/* The chosen expiry in words, for the preview before scripting takes over. */}}
+{{ define "expiry-label" -}}
+{{ $e := .Form.expiry }}
+{{- if eq $e "1h" }}in an hour
+{{- else if eq $e "1d" }}tomorrow
+{{- else if eq $e "1w" }}in a week
+{{- else if eq $e "1m" }}in a month
+{{- else if eq $e "1y" }}in a year
+{{- else if eq $e "custom" }}{{ with .Form.expires_on }}at the end of {{ . }}{{ else }}on a set date{{ end }}
+{{- else }}never{{ end }}
+{{- end }}

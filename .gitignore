@@ -1,0 +1,11 @@
+/surl
+/.env
+/data/
+/backups/
+/tmp/
+
+# Deployment specifics
+/deploy/
+
+# pre-commit's virtualenv, created by `make hooks`.
+/.venv/

@@ -1,0 +1,33 @@
+{{ define "content" }}
+{{ $gone := eq .Status 410 }}
+
+{{/* Orange for a link that was deliberately withdrawn, black for everything
+     else: "no longer active" and "wrong address" are different news and should
+     not look alike. The explanation takes the second cell when there is one. */}}
+<div class="split{{ if not (or .Detail $gone) }} solo{{ end }}">
+
+  <div class="cell start {{ if $gone }}on-alarm{{ else }}on-ink{{ end }}">
+    <h1 class="display">{{ .Title }}</h1>
+
+    {{ if .Slug }}
+      <p class="token token--lg {{ fit (print .BaseURL "/" .Slug) }}"><span class="origin">{{ .BaseURL }}/</span><span{{ if $gone }} class="gone"{{ end }}>{{ .Slug }}</span></p>
+    {{ end }}
+
+    <p class="status-code">HTTP {{ .Status }}</p>
+  </div>
+
+  {{ if or .Detail $gone }}
+    <div class="cell end prose cell-centred">
+      {{ if .Detail }}<p class="lede">{{ .Detail }}</p>{{ end }}
+
+      {{ if $gone }}
+        <p>
+          The name stays reserved, so it will never point somewhere else. If you were expecting
+          this link to work, ask the person who gave it to you for a current one.
+        </p>
+      {{ end }}
+    </div>
+  {{ end }}
+
+</div>
+{{ end }}

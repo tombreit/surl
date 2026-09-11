@@ -1,0 +1,35 @@
+{{ define "content" }}
+<div class="split">
+
+  <div class="cell start on-field">
+    <h1 class="display">Sign in</h1>
+    <p class="lede">Use your usual account. Every link you create is recorded under your name.</p>
+  </div>
+
+  <div class="cell end">
+    <div class="form-narrow">
+      {{ if .Error }}<p class="notice bad">{{ .Error }}</p>{{ end }}
+
+      <form method="post" action="/manage/login">
+        <input type="hidden" name="next" value="{{ .Next }}">
+
+        <div class="field">
+          <label for="username">Username or e-mail address</label>
+          <input type="text" id="username" name="username" value="{{ .Username }}"
+                 autocomplete="username" autocapitalize="none" autofocus required>
+        </div>
+
+        <div class="field">
+          <label for="password">Password</label>
+          <input type="password" id="password" name="password" autocomplete="current-password" required>
+        </div>
+
+        <div class="actions">
+          <button type="submit">Sign in</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+</div>
+{{ end }}

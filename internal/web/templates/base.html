@@ -1,0 +1,109 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{{ .Title }} — {{ .Brand.Name }} — SURL</title>
+<link rel="preload" href="{{ asset "archivo.woff2" }}" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="{{ asset "martian-mono.woff2" }}" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="{{ asset "surl.css" }}">
+<link rel="icon" href="data:,">
+</head>
+<body>
+
+<a class="skip" href="#main">Skip to content</a>
+
+{{/* A row of cells, like the header of a signboard: the mark in its own box,
+     what the service is for, who is signed in, and the way out. The tagline
+     cell is always present, even when empty, because it is the one that takes
+     up the leftover width. */}}
+<header class="masthead">
+  <div class="identity">
+    {{ if .LoggedIn }}<a class="mark" href="/manage/">{{ else }}<span class="mark">{{ end }}
+      {{ if .Brand.LogoDataURI }}
+        <img class="brand-logo{{ if .Brand.LogoDarkDataURI }} on-light{{ end }}" src="{{ .Brand.LogoDataURI }}" alt="{{ .Brand.Name }}">
+        {{ if .Brand.LogoDarkDataURI }}
+          <img class="brand-logo on-dark" src="{{ .Brand.LogoDarkDataURI }}" alt="" aria-hidden="true">
+        {{ end }}
+      {{ else }}
+        {{ .Brand.Name }}
+      {{ end }}
+    {{ if .LoggedIn }}</a>{{ else }}</span>{{ end }}
+  </div>
+
+  {{/* With a logo in the mark cell, the name moves here, set as it would have
+       been there. The logo's alt text already names the service, so this
+       copy is hidden from screen readers rather than read out twice. */}}
+  <p class="tagline">{{ if .Brand.LogoDataURI }}<strong class="tagline-name" aria-hidden="true">{{ .Brand.Name }}</strong>{{ end }}{{ .Brand.Tagline }}</p>
+
+  {{ if .LoggedIn }}
+    <p class="whoami">
+      {{ .User.DisplayName }}
+      {{ if .User.Local }}<span class="badge warn" title="Signed in with a local account, not through the directory">local account</span>{{ end }}
+    </p>
+    <div class="session">
+      <form method="post" action="/manage/logout">
+        <button type="submit">Sign out</button>
+      </form>
+    </div>
+  {{ end }}
+</header>
+
+<main id="main">
+
+  {{ if .InsecureWarning }}
+    <p class="notice-band warn band">{{ .InsecureWarning }}</p>
+  {{ end }}
+
+  {{ if .BackURL }}
+    <nav class="crumbs band"><a class="backlink" href="{{ .BackURL }}">{{ .BackLabel }}</a></nav>
+  {{ end }}
+
+  {{/* A page that shows the flash inside its own result panel sets FlashInline,
+       so what just happened is said in the same place as the thing it happened
+       to, rather than twice. */}}
+  {{ if not .FlashInline }}
+    {{ with .Flash }}
+      <p class="flash {{ .Tone }} band" role="status">{{ .Text }}</p>
+    {{ end }}
+  {{ end }}
+
+  {{ block "content" . }}{{ end }}
+
+</main>
+
+<footer class="colophon">
+  {{ if .Brand.ContactEmail }}
+    <p class="help">Questions? <a href="mailto:{{ .Brand.ContactEmail }}">{{ .Brand.ContactEmail }}</a></p>
+  {{ else }}
+    <p class="help"></p>
+  {{ end }}
+  {{ if or .Brand.PrivacyURL .Brand.ImprintURL }}
+    <p class="legal">
+      {{- with .Brand.PrivacyURL }}<a href="{{ . }}">Privacy</a>{{ end -}}
+      {{- with .Brand.ImprintURL }}<a href="{{ . }}">Imprint</a>{{ end -}}
+    </p>
+  {{ end }}
+  <p class="license">License: <a href="https://interoperable-europe.ec.europa.eu/sites/default/files/custom-page/attachment/2020-03/EUPL-1.2%20EN.txt">EUPL-1.2</a></p>
+  <p class="build">{{ with .Build.URL }}Version: <a class="mono" href="{{ . }}">{{ $.Build.Rev }}</a>{{ else }}<span class="mono">{{ .Build.Rev }}</span>{{ end }}</p>
+</footer>
+
+<script type="module" src="{{ asset "surl.js" }}"></script>
+</body>
+</html>
+
+{{/* --- icons -----------------------------------------------------------------
+
+Inline SVG rather than an icon font or a sprite file: a handful of icons do not
+justify another request, and drawn in currentColor they follow the button's own
+colour in both light and dark. Always paired with a text label or a labelled
+field and marked aria-hidden, so nothing here is the only way to know what a
+control does. */}}
+
+{{ define "icon-copy" }}<svg class="icon icon-copy" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="square" stroke-linejoin="miter" aria-hidden="true" focusable="false"><rect x="9" y="9" width="13" height="13"/><path d="M5 15H2V2h13v3"/></svg>{{ end }}
+
+{{ define "icon-check" }}<svg class="icon icon-check" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.75" stroke-linecap="square" stroke-linejoin="miter" aria-hidden="true" focusable="false"><path d="M20 6 9 17l-5-5"/></svg>{{ end }}
+
+{{ define "icon-external" }}<svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="square" stroke-linejoin="miter" aria-hidden="true" focusable="false"><path d="M15 3h6v6"/><path d="M10 14 21 3"/><path d="M18 13v8H3V6h8"/></svg>{{ end }}
+
+{{ define "icon-search" }}<svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="square" aria-hidden="true" focusable="false"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m15.5 15.5 5.5 5.5"/></svg>{{ end }}

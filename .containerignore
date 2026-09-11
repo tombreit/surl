@@ -1,0 +1,8 @@
+.git
+/data
+/deploy
+/backups
+*_test.go
+README.md
+/.venv/
+.pre-commit-config.yaml

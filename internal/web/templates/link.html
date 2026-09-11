@@ -1,0 +1,171 @@
+{{ define "content" }}
+{{ $retired := or .Link.Disabled (.Link.Expired .Now) }}
+
+{{/* The result panel. What just happened and what it produced are one thing,
+     not a message at the top of the page about a link further down, so the
+     flash is rendered here and suppressed in the frame. Its tone colours the
+     strip across the top; the state of the link colours the field below it,
+     so a withdrawn link is orange whether or not it was withdrawn just now.
+
+     The QR code sits in the panel too: it is the same link in another form,
+     and the thing people most often want next after copying it. */}}
+<div class="result{{ with .Flash }} {{ .Tone }}{{ end }}">
+  {{ with .Flash }}<p class="result-note" role="status">{{ .Text }}</p>{{ end }}
+
+  <div class="cell start {{ if $retired }}on-alarm{{ else }}on-field{{ end }}">
+    {{ if .Link.Disabled }}<p class="state-line"><span class="state">withdrawn {{ optdate .Link.DisabledAt }}</span></p>
+    {{ else if .Link.Expired .Now }}<p class="state-line"><span class="state">expired {{ optdate .Link.ExpiresAt }}</span></p>{{ end }}
+
+    <a class="token token--lg {{ fit .ShortURL }}" id="short-url" href="{{ .ShortURL }}"
+       target="_blank" rel="noopener"><span class="origin">{{ .BaseURL }}/</span>{{ .Link.Display }}</a>
+
+    <div class="actions">
+      <button type="button" class="button" data-copy="short-url" hidden>{{ template "icon-copy" }}{{ template "icon-check" }}<span class="label">Copy</span></button>
+      <a class="button ghost" href="{{ .ShortURL }}" target="_blank" rel="noopener">{{ template "icon-external" }}<span class="label">Open</span></a>
+    </div>
+  </div>
+
+  <div class="cell end qr-block">
+    <div class="qr"><img src="/qr/{{ .Link.Slug }}.svg" alt="QR code for {{ .ShortURL }}"></div>
+    <p class="qr-links">
+      <a href="/qr/{{ .Link.Slug }}.svg" download="{{ .Link.Slug }}.svg">Download SVG</a>
+    </p>
+    {{ if .QRGeneratorURL }}
+      {{/* The code above is a plain, correct QR and nothing more. An
+           institution with a house generator — logo in the middle, print
+           colours, a choice of formats — points at it here. */}}
+      <a class="button ghost small" href="{{ .QRGeneratorURL }}"
+         target="_blank" rel="noopener">{{ template "icon-external" }}<span class="label">Beautify QR code</span></a>
+    {{ end }}
+  </div>
+</div>
+
+<dl class="facts">
+  <div class="fact wide">
+    <dt>Goes to</dt>
+    <dd><a href="{{ .Link.TargetURL }}" rel="noreferrer">{{ .Link.TargetURL }}</a></dd>
+  </div>
+  <div class="fact">
+    <dt>Visits</dt>
+    <dd class="num">{{ .Link.HitCount }}</dd>
+  </div>
+  <div class="fact">
+    <dt>Last used</dt>
+    <dd>{{ if .Link.LastHitAt }}{{ optdate .Link.LastHitAt }}{{ else }}never{{ end }}</dd>
+  </div>
+  <div class="fact">
+    <dt>Created</dt>
+    <dd>{{ date .Link.CreatedAt }}<span class="by">by {{ .Link.CreatedByName }}</span></dd>
+  </div>
+</dl>
+
+{{ if or .Hits .CanEdit }}
+<div class="wrap section">
+
+  {{ if .Hits }}
+    <section class="usage">
+      <h2>Visits over the last 30 days</h2>
+      {{/* One unit of width per day, a hundred of height; the group is flipped
+           so each bar grows up from the baseline without any arithmetic in
+           the template. */}}
+      <svg class="sparkline" viewBox="0 0 {{ len .Hits }} 100" preserveAspectRatio="none"
+           role="img" aria-label="Daily visit counts for the last 30 days">
+        <g transform="translate(0 100) scale(1 -1)">
+          {{ range $i, $d := .Hits }}<rect x="{{ $i }}" width="0.8" {{ if eq $d.Hits 0 }}height="3" class="empty"{{ else }}height="{{ pct $d.Hits $.MaxHits }}"{{ end }}><title>{{ $d.Day }}: {{ $d.Hits }}</title></rect>{{ end }}
+        </g>
+      </svg>
+      <p class="meta">Counts are daily totals. No addresses or browser details are recorded.</p>
+    </section>
+  {{ end }}
+
+  {{ if .CanEdit }}
+    <section class="edit form-wide">
+      <h2>Edit</h2>
+
+      {{ if .FormError }}<p class="notice bad">{{ .FormError }}</p>{{ end }}
+
+      <form method="post" action="/manage/links/{{ .Link.Slug }}">
+
+        <div class="field">
+          <label for="target_url">Destination</label>
+          <input type="text" id="target_url" name="target_url" value="{{ or .Form.target_url .Link.TargetURL }}"
+                 required maxlength="4096" autocapitalize="none" spellcheck="false"
+                 data-validate="url" aria-describedby="target_url-hint">
+          <p class="hint" id="target_url-hint" aria-live="polite">Changing this takes effect immediately for everyone who has the short link.</p>
+        </div>
+
+        <div class="row two">
+          <div class="field">
+            <label for="expiry">Expires</label>
+            <select id="expiry" name="expiry" data-toggles="expires-on-field" data-toggle-when="custom">
+              <option value="never" {{ if not .Link.ExpiresAt }}selected{{ end }}>never</option>
+              <option value="1w">in a week</option>
+              <option value="1m">in a month</option>
+              <option value="1y">in a year</option>
+              <option value="custom" {{ if .Link.ExpiresAt }}selected{{ end }}>on a set date</option>
+            </select>
+          </div>
+          <div class="field" id="expires-on-field" {{ if not .Link.ExpiresAt }}hidden{{ end }}>
+            <label for="expires_on">Expiry date</label>
+            <input type="date" id="expires_on" name="expires_on" value="{{ or .Form.expires_on (isodate .Link.ExpiresAt) }}"
+                   min="{{ .MinExpiry }}" data-validate="future-date" aria-describedby="expires_on-hint">
+            <p class="hint" id="expires_on-hint" aria-live="polite">The link stops working at the end of this day.</p>
+          </div>
+        </div>
+
+        <div class="field">
+          <label for="notes">Notes</label>
+          <textarea id="notes" name="notes" aria-describedby="notes-hint" maxlength="2000">{{ or .Form.notes .Link.Notes }}</textarea>
+          <p class="hint" id="notes-hint">For you and your colleagues only. Notes are never shown to anyone following the short link.</p>
+        </div>
+
+        <div class="actions">
+          <button type="submit">Save changes</button>
+        </div>
+      </form>
+
+      <section class="zone">
+        <h3>Withdraw or delete</h3>
+        <div class="zone-body">
+          {{ if .Link.Disabled }}
+            <p>
+              This link is withdrawn. Anyone who follows it is told it is no longer active
+              rather than meeting a dead end, and the name stays reserved.
+            </p>
+            <form method="post" action="/manage/links/{{ .Link.Slug }}/enable">
+              <button type="submit" class="button ghost">Put it back in service</button>
+            </form>
+          {{ else }}
+            <p>
+              Withdrawing is almost always what you want. The link stops working but says so:
+              anyone who follows it is told it is no longer active, rather than meeting a dead
+              end. The name stays reserved and is never reissued, so it can never point
+              somewhere else later — which matters, because a short link may be printed on a
+              poster or in a paper you cannot recall.
+            </p>
+            <form method="post" action="/manage/links/{{ .Link.Slug }}/disable"
+                  data-confirm="Withdraw this short link? People who follow it will be told it is no longer active.">
+              <button type="submit" class="button ghost">Withdraw this link</button>
+            </form>
+          {{ end }}
+
+          {{ if .User.IsAdmin }}
+            <hr class="rule">
+            <p>
+              Deleting removes this record entirely, so nobody can see what the link was for.
+              The name is still never reissued.
+            </p>
+            <form method="post" action="/manage/links/{{ .Link.Slug }}/delete"
+                  data-confirm="Delete this link permanently? The record goes, the name stays reserved.">
+              <button type="submit" class="button danger">Delete permanently</button>
+            </form>
+          {{ end }}
+        </div>
+      </section>
+    </section>
+  {{ end }}
+
+</div>
+{{ end }}
+
+{{ end }}

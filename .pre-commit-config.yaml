@@ -1,0 +1,71 @@
+# Commit hook, run by pre-commit (https://pre-commit.com).
+#
+#   make hooks                              # once per clone: .venv/ + git hook
+#   .venv/bin/pre-commit run --all-files    # the same checks, by hand, on everything
+#   SKIP=go-test git commit ...             # skip one hook in an emergency
+#
+# The Go checks are Makefile targets, so `make check` and the hook can never
+# disagree about what "passing" means. Only the Go toolchain is needed.
+
+repos:
+  - repo: https://github.com/pre-commit/pre-commit-hooks
+    rev: v6.0.0
+    hooks:
+      # The two fixers below REWRITE files. A shipped migration is frozen by its
+      # checksum in internal/store/migrations/SUMS, and the licence texts (the
+      # EUPL and the fonts' OFL) are verbatim, so none may be touched by a hook.
+      - id: trailing-whitespace
+        args: [--markdown-linebreak-ext=md]
+        exclude: ^(LICENSE|internal/store/migrations/)|-OFL\.txt$
+      - id: end-of-file-fixer
+        exclude: ^(LICENSE|internal/store/migrations/)|-OFL\.txt$
+      - id: mixed-line-ending
+        args: [--fix=lf]
+        exclude: ^internal/store/migrations/
+      - id: check-yaml
+      - id: check-merge-conflict
+      - id: check-case-conflict
+      - id: check-added-large-files
+      - id: detect-private-key
+
+  - repo: local
+    hooks:
+      - id: go-fmt
+        name: gofmt
+        entry: make fmt-check
+        language: system
+        pass_filenames: false
+        files: \.go$
+
+      - id: go-vet
+        name: go vet
+        entry: make vet
+        language: system
+        pass_filenames: false
+        files: \.go$|^go\.(mod|sum)$
+
+      - id: go-mod-tidy
+        name: go mod tidy -diff
+        entry: make tidy-check
+        language: system
+        pass_filenames: false
+        files: \.go$|^go\.(mod|sum)$
+
+      # Fails, with the schema difference as the to-do list, when schema.sql
+      # changed without a migration, or when a shipped migration was edited,
+      # removed, or a new one would sort before a shipped one.
+      - id: go-migrations
+        name: migrations match schema.sql and are frozen
+        entry: make check-migrations
+        language: system
+        pass_filenames: false
+        files: ^internal/store/
+
+      # Templates and static assets are embedded in the binary and exercised
+      # by the tests, so a change to them runs the suite too.
+      - id: go-test
+        name: go test
+        entry: make test
+        language: system
+        pass_filenames: false
+        files: \.(go|sql|html|js|css|woff2)$|^go\.(mod|sum)$|^internal/store/migrations/SUMS$
