@@ -1,0 +1,136 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>surl — short, durable links on your own domain</title>
+<meta name="description" content="surl is a tiny, self-hostable URL shortener: about 5,000 lines of Go, four dependencies, one SQLite file, one static binary. Active Directory sign-in, your own domain, names that are never reissued.">
+<meta property="og:type" content="website">
+<meta property="og:title" content="surl — short, durable links on your own domain">
+<meta property="og:description" content="A tiny, self-hostable URL shortener with Active Directory sign-in, custom names and a 15 MB container image.">
+<meta property="og:url" content="https://tombreit.github.io/surl/">
+<meta property="og:image" content="https://tombreit.github.io/surl/screenshot-light.png">
+<link rel="preload" href="archivo.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="martian-mono.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="site.css">
+<link rel="icon" href="data:,">
+</head>
+<body>
+
+<header class="masthead">
+  <div class="identity"><span class="mark">surl</span></div>
+  <p class="tagline">Short, durable links for long web addresses</p>
+  <div class="repo"><a href="https://github.com/tombreit/surl">GitHub</a></div>
+</header>
+
+<main>
+
+<section class="band hero on-field">
+  <h1 class="token"><span class="origin">https://s.example.org/</span><span class="name">k7mq3xw</span></h1>
+  <p class="lede"><strong>A tiny, self-hostable URL shortener.</strong> Short links on your own hardware and your own domain: about 5,000 lines of Go with four dependencies, a SQLite file, and one static binary.</p>
+  <p class="actions">
+    <a class="button" href="https://github.com/tombreit/surl">Get it on GitHub</a>
+    <a class="button ghost" href="https://github.com/tombreit/surl#readme">Read the README</a>
+  </p>
+</section>
+
+<section class="band shot" aria-label="Screenshot">
+  <figure>
+    <picture>
+      <source srcset="screenshot-dark.png" media="(prefers-color-scheme: dark)">
+      <img src="screenshot-light.png" width="1440" height="1276" alt="The surl register: a three-step form to create a link, with the short link previewed at the size of a sign, above a searchable list of existing links with their visit counts.">
+    </picture>
+    <figcaption>The register: create a link in three steps, then search and sort what exists. It follows the operating system's dark mode.</figcaption>
+  </figure>
+</section>
+
+<section class="board" aria-labelledby="standout">
+  <div class="cell head start end"><h2 id="standout">What stands out</h2></div>
+
+  <div class="cell start">
+    <span class="no">01</span>
+    <h3>Signs in against Active Directory</h3>
+    <p>Every link says who created it. Sign-in goes to your directory over <code>ldaps://</code> only; plain <code>ldap://</code> is refused at startup. Administrators are a group you name, and local admin accounts, checked before the directory is asked, mean there is always a way back in.</p>
+  </div>
+  <div class="cell end">
+    <span class="no">02</span>
+    <h3>Your own domain</h3>
+    <p>Every short link and every QR code encodes the origin you configure, never whatever arrived in the <code>Host</code> header. The management pages can live on a separate hostname from the short one.</p>
+  </div>
+
+  <div class="cell start">
+    <span class="no">03</span>
+    <h3>Names you choose, or names that read off paper</h3>
+    <p>Take a custom name, capitals and all, or let surl draw a random one: seven characters from an alphabet without <code>0</code>, <code>1</code>, <code>l</code> or <code>o</code>, so it survives being printed on a poster and typed back in.</p>
+  </div>
+  <div class="cell end">
+    <span class="no">04</span>
+    <h3>One binary, a 15 MB image</h3>
+    <p>A static Go executable with no runtime to install. The container image is built <code>FROM scratch</code>: one executable and one certificate bundle, no shell, no package manager. It runs read-only, unprivileged, with every capability dropped.</p>
+  </div>
+
+  <div class="cell start">
+    <span class="no">05</span>
+    <h3>Short links are forever</h3>
+    <p>A name is never reissued, not even after its link is deleted. A withdrawn link answers <code>410 Gone</code> with an explanation rather than vanishing into a 404. Redirects are always a bare <code>302</code>, never an interstitial page.</p>
+  </div>
+  <div class="cell end">
+    <span class="no">06</span>
+    <h3>Nothing to build, nothing tracked</h3>
+    <p>One hand-written stylesheet and a handful of ES modules, no bundler, no <code>node_modules</code>. A visit adds one to a counter for that link and that day: no IP addresses, no user agents, no cookies on public pages, and no third party contacted.</p>
+  </div>
+</section>
+
+<section class="band does" aria-labelledby="does">
+  <h2 id="does">What it does</h2>
+  <ul>
+    <li><strong>Random names</strong> that are lowercase and free of characters that look alike on paper.</li>
+    <li><strong>Custom names</strong> instead, capitals kept as you write them.</li>
+    <li><strong>Expiry</strong> after a chosen time, or never.</li>
+    <li><strong>Instant redirects</strong> with a bare 302, forgiving the trailing slash or punctuation a link picks up from the text around it.</li>
+    <li><strong>A QR code for every link</strong>, as SVG, or from an external generator for a print-ready one.</li>
+    <li><strong>Notes</strong>, internal to whoever issued the link.</li>
+    <li><strong>Live search</strong> across names, destinations and notes.</li>
+    <li><strong>Sort</strong> by newest, most visited, or least used.</li>
+    <li><strong>Directory sign-in</strong>, so every link says who created it.</li>
+    <li><strong>Nightly snapshots</strong> of the database and a CSV export.</li>
+    <li><strong>Mobile-friendly</strong>, and follows the operating system's dark mode.</li>
+    <li><strong>Checksummed migrations</strong>, so the schema can change and a link issued today keeps resolving.</li>
+  </ul>
+</section>
+
+<section class="band run on-signal" aria-labelledby="run">
+  <h2 id="run">Run it</h2>
+  <div class="panels">
+    <div>
+      <h3>As a binary</h3>
+<pre><code><span class="c"># one static executable, ./surl</span>
+make build
+<span class="c"># a local administrator; the password is printed once</span>
+SURL_DATA_DIR=/var/lib/surl ./surl admin add ops-local
+SURL_DATA_DIR=/var/lib/surl SURL_BASE_URL=https://s.example.org \
+  ./surl serve</code></pre>
+    </div>
+    <div>
+      <h3>As a container</h3>
+<pre><code>podman run -d --name surl \
+  -p 127.0.0.1:8080:8080 -v surl-data:/data \
+  -e SURL_BASE_URL=https://s.example.org \
+  --user 65532:65532 --read-only --cap-drop=ALL --tmpfs /tmp \
+  surl:latest</code></pre>
+    </div>
+  </div>
+  <p class="note">Needs Go 1.26 or any OCI runtime, a TLS-terminating reverse proxy in front, a directory to keep the database in, and optionally an Active Directory to sign in against. The README covers configuration, Apache, systemd, backups and restore.</p>
+</section>
+
+</main>
+
+<footer class="colophon">
+  <p class="grow">Source: <a href="https://github.com/tombreit/surl">github.com/tombreit/surl</a></p>
+  <p>License: <a href="https://github.com/tombreit/surl/blob/main/LICENSE">EUPL-1.2</a></p>
+  <p>Inspired by <a href="https://codeberg.org/SinTan1729/chhoto-url">chhoto-url</a></p>
+</footer>
+
+</body>
+</html>

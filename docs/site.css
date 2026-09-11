@@ -1,0 +1,348 @@
+/* surl project site — one stylesheet, no framework, no build step, no script.
+ *
+ * Set in the same language as the application it describes (see
+ * internal/web/static/surl.css): a signboard of cells divided by heavy black
+ * rules, flat colour fields, the link token at the size of a sign. The tokens
+ * below are copied from that file so the two stay in step by eye. */
+
+@font-face {
+  font-family: "Archivo";
+  src: url("archivo.woff2") format("woff2");
+  font-weight: 100 900;
+  font-stretch: 62% 125%;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: "Martian Mono";
+  src: url("martian-mono.woff2") format("woff2");
+  font-weight: 100 800;
+  font-stretch: 75% 112.5%;
+  font-display: swap;
+}
+
+:root {
+  color-scheme: light dark;
+
+  --paper:      light-dark(#ffffff, #101211);
+  --muted:      light-dark(#eef1f0, #1b1f1e);
+  --ink:        light-dark(#000000, #f2f4f3);
+  --ink-soft:   light-dark(#3b4442, #bcc5c3);
+  --ink-faint:  light-dark(#5b6664, #8f9a98);
+  --link:       light-dark(#00665f, #5fd6cb);
+  --field:      #2ec4b6;
+  --field-soft: light-dark(#e3f7f4, #152f2c);
+  --signal:     #ffd23f;
+  --alarm:      #ff6b35;
+
+  --rule-w: 3px;
+  --rule-heavy: var(--rule-w) solid var(--ink);
+  --rule: 2px solid var(--ink);
+
+  --sans: "Archivo", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --mono: "Martian Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+
+  --t-xs: 0.8125rem;
+  --t-s:  0.9375rem;
+  --t-m:  1.0625rem;
+  --t-l:  1.4167rem;
+  --t-xl: 1.889rem;
+  --t-display: clamp(2.25rem, 1.5rem + 2.6vw, 3.5rem);
+
+  --pad: clamp(1rem, 3vw, 2rem);
+  --inner: clamp(1.25rem, 3.5vw, 3rem);
+  --wrap: 72rem;
+  --gutter: max(var(--pad), (100vw - var(--wrap)) / 2);
+}
+
+/* The colour fields are the same in both schemes; what sits on them is not,
+   so a field forces the light palette for its own contents. */
+.on-field, .on-signal {
+  color-scheme: light;
+  color: var(--ink);
+  --ink-soft: #102f2c;
+  --ink-faint: #1c4540;
+  --link: #000;
+}
+.on-field  { background: var(--field); }
+.on-signal { background: var(--signal); --ink-soft: #3d3000; --ink-faint: #5a4800; }
+
+*, *::before, *::after { box-sizing: border-box; }
+
+html { font-size: 106.25%; scroll-behavior: smooth; }
+
+body {
+  margin: 0;
+  min-height: 100vh;
+  display: flex;
+  flex-direction: column;
+  background: var(--paper);
+  color: var(--ink);
+  font: 400 var(--t-m)/1.5 var(--sans);
+  -webkit-text-size-adjust: 100%;
+  font-synthesis: none;
+}
+
+main { flex: 1 0 auto; }
+
+a { color: var(--link); text-decoration-thickness: 1px; text-underline-offset: 0.18em; }
+a:hover { text-decoration-thickness: 2px; }
+:focus-visible { outline: 3px solid var(--ink); outline-offset: 2px; }
+
+h1, h2, h3 { color: var(--ink); text-wrap: balance; }
+
+h2 {
+  margin: 0 0 1.25rem;
+  font-size: var(--t-xl);
+  font-weight: 800;
+  font-stretch: 112%;
+  line-height: 1.1;
+  letter-spacing: -0.01em;
+}
+
+h3 {
+  margin: 0 0 0.5rem;
+  font-size: var(--t-l);
+  font-weight: 700;
+  font-stretch: 108%;
+  line-height: 1.2;
+}
+
+p { margin: 0 0 1rem; }
+p:last-child { margin-bottom: 0; }
+
+code, pre, .mono { font-family: var(--mono); }
+p code, li code {
+  padding: 0.05em 0.3em;
+  font-size: 0.85em;
+  font-stretch: 87.5%;
+  background: color-mix(in srgb, currentColor 10%, transparent);
+}
+
+/* --- the frame: masthead and colophon ---------------------------------------
+   Rows of cells drawn with the rule colour behind them and a gap between, so
+   the rules come from the layout and stay right however the row wraps. */
+
+.masthead, .colophon {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--rule-w);
+  background: var(--ink);
+}
+.masthead { border-bottom: var(--rule-heavy); }
+.colophon { border-top: var(--rule-heavy); font-size: var(--t-xs); color: var(--ink-soft); }
+
+.masthead > *, .colophon > * {
+  display: flex;
+  align-items: center;
+  margin: 0;
+  background: var(--paper);
+}
+.masthead > * { min-height: 4.75rem; padding: 0.9rem clamp(1rem, 2vw, 1.5rem); }
+.colophon > * { flex: 1 1 auto; padding: 1.1rem clamp(1rem, 2vw, 1.5rem); }
+.colophon > .grow { flex-grow: 100; }
+
+.identity { flex: 0.001 0 auto; }
+.tagline  { flex: 1 1 14rem; font-size: var(--t-s); color: var(--ink-soft); }
+.repo     { flex: 0 0 auto; padding: 0 !important; }
+
+.mark {
+  font-size: var(--t-l);
+  font-weight: 800;
+  font-stretch: 125%;
+  letter-spacing: -0.01em;
+  line-height: 1;
+  color: var(--ink);
+  text-decoration: none;
+}
+
+/* The way to the source is a whole cell of the board, like the app's sign-out:
+   a large target, and the one place the header answers to a pointer. */
+.repo a {
+  display: flex;
+  align-items: center;
+  height: 100%;
+  min-height: 4.75rem;
+  padding: 0 1.5rem;
+  color: var(--ink);
+  font-weight: 600;
+  text-decoration: none;
+}
+.repo a:hover { background: var(--field); color: #000; }
+
+@media (max-width: 40rem) {
+  .masthead > * { min-height: 3.75rem; }
+  .repo a { min-height: 3.75rem; }
+  .identity { flex-grow: 1; order: 1; }
+  .repo     { order: 2; }
+  .tagline  { order: 3; flex-basis: 100%; }
+}
+
+/* --- bands -------------------------------------------------------------------
+   The page is a stack of full-width bands, each closed by a heavy rule. */
+
+.band {
+  padding: clamp(2.25rem, 4vw, 3.5rem) var(--gutter);
+  border-bottom: var(--rule-heavy);
+}
+.band > h2:first-child { margin-top: 0; }
+
+/* --- hero --------------------------------------------------------------------
+   The link at the size of a sign, then what the thing is, then where to get it. */
+
+.hero { padding-block: clamp(2.5rem, 6vw, 5rem); container-type: inline-size; }
+
+.token {
+  display: block;
+  margin: 0 0 1.5rem;
+  font-family: var(--mono);
+  font-weight: 700;
+  font-stretch: 100%;
+  /* Sized so the 29 characters fill the width on one line, capped like the
+     app's own token. On a phone the name drops to a line of its own, breaking
+     at the slash rather than inside a word. */
+  font-size: clamp(1.25rem, 100cqi / (30 * 0.705), 4.5rem);
+  line-height: 1.1;
+}
+.token > span { display: inline-block; overflow-wrap: anywhere; }
+.token .origin { color: var(--ink-faint); font-weight: 400; }
+
+.lede {
+  max-width: 44ch;
+  margin: 0 0 1.75rem;
+  font-size: var(--t-l);
+  line-height: 1.4;
+  text-wrap: pretty;
+}
+.lede strong { font-weight: 700; }
+
+.actions { display: flex; flex-wrap: wrap; gap: 0.75rem 1rem; }
+
+/* ACTIONS — buttons do things. Black and square; hovering inverts them. */
+.button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+  min-height: 3rem;
+  padding: 0.65rem 1.35rem;
+  font: 600 var(--t-m)/1.2 var(--sans);
+  color: var(--paper);
+  background: var(--ink);
+  border: var(--rule);
+  text-decoration: none;
+}
+.button:hover { color: var(--ink); background: var(--paper); }
+.button.ghost { color: var(--ink); background: transparent; }
+.button.ghost:hover { background: color-mix(in srgb, var(--ink) 9%, transparent); }
+.on-field .button { color: var(--field); background: #000; border-color: #000; }
+.on-field .button:hover { color: #000; background: var(--paper); }
+.on-field .button.ghost { color: #000; background: transparent; }
+.on-field .button.ghost:hover { background: color-mix(in srgb, #000 12%, transparent); }
+
+/* --- screenshot ----------------------------------------------------------- */
+
+.shot { padding-block: clamp(2rem, 4vw, 3rem); background: var(--muted); }
+.shot figure { margin: 0; }
+.shot img {
+  display: block;
+  width: 100%;
+  max-width: 100%;
+  height: auto;
+  border: var(--rule-heavy);
+  background: var(--paper);
+}
+.shot figcaption {
+  margin-top: 0.9rem;
+  font-size: var(--t-s);
+  color: var(--ink-soft);
+}
+
+/* --- what stands out: a board of cells ------------------------------------- */
+
+.board {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--rule-w);
+  background: var(--ink);
+  border-bottom: var(--rule-heavy);
+}
+.board > .cell {
+  padding: clamp(1.75rem, 4vw, 2.75rem) var(--inner);
+  background: var(--paper);
+}
+.board > .cell.start { padding-inline-start: var(--gutter); }
+.board > .cell.end   { padding-inline-end: var(--gutter); }
+.board > .head {
+  grid-column: 1 / -1;
+  padding-block: clamp(2rem, 4vw, 3rem) 1.25rem;
+}
+.board > .head h2 { margin: 0; }
+.cell p { max-width: 58ch; }
+.cell p:last-child { margin: 0; }
+.cell h3 { margin-bottom: 0.6rem; }
+.cell .no {
+  display: block;
+  margin-bottom: 0.9rem;
+  font-family: var(--mono);
+  font-size: var(--t-xs);
+  font-weight: 600;
+  color: var(--ink-faint);
+}
+
+@media (min-width: 48rem) {
+  .board { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .board > .cell.start { padding-inline-end: var(--inner); }
+  .board > .cell.end   { padding-inline-start: var(--inner); }
+}
+
+@media (max-width: 47.99rem) {
+  .board > .cell.start,
+  .board > .cell.end { padding-inline: var(--gutter); }
+}
+
+/* --- what it does: a plain list in columns -------------------------------- */
+
+.does ul {
+  columns: 2 22rem;
+  column-gap: 3rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  max-width: var(--wrap);
+}
+.does li {
+  break-inside: avoid;
+  padding: 0.7rem 0;
+  border-top: 1px solid color-mix(in srgb, var(--ink) 25%, transparent);
+}
+.does li strong { font-weight: 700; }
+
+/* --- run it: two panels of commands --------------------------------------- */
+
+.run .panels {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 1.5rem 2rem;
+}
+@media (min-width: 60rem) { .run .panels { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+
+.run h3 { margin-bottom: 0.6rem; }
+.run pre {
+  margin: 0;
+  padding: 1rem 1.15rem;
+  overflow-x: auto;
+  color: #f2f4f3;
+  background: #000;
+  border: var(--rule-heavy);
+  font-size: var(--t-s);
+  font-stretch: 87.5%;
+  line-height: 1.55;
+  tab-size: 2;
+}
+.run pre .c { color: #8f9a98; }
+.run .note { max-width: 62ch; margin-top: 1.25rem; font-size: var(--t-s); color: var(--ink-soft); }
+
+/* Not a decoration: the gutter is where the page breathes on a phone, so no
+   element may be wider than its parent. */
+img, pre { max-width: 100%; }
