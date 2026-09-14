@@ -174,7 +174,8 @@ Two tiers, both decided by the directory:
   the primary group, and primary group membership lives in `primaryGroupID`
   rather than `memberOf`.
 - Administrator status is decided at sign-in and kept for the session, at most
-  12 hours. Removing someone from the group takes effect when their session
+  12 hours. `surl admin revoke-sessions <name>` makes a change take effect at
+  once; otherwise removing someone from the group takes effect when their session
   ends.
 
 ### URL structure
@@ -534,6 +535,8 @@ surl admin add ops-local --name "Operations"   # prints a generated password onc
 surl admin list
 surl admin passwd ops-local --password-stdin
 surl admin remove olddeputy                    # refuses to remove the last one
+surl admin revoke-sessions jdoe                # sign one account out everywhere
+surl admin revoke-sessions --all               # sign everybody out
 surl export -out links.csv
 surl backup
 ```

@@ -639,6 +639,86 @@ func TestDeleteLocalAdminKeepsTheLastAccount(t *testing.T) {
 	}
 }
 
+// TestLocalAdminChangesEndSessions: a changed password or a removed account
+// must not leave a browser signed in with the old one. A directory session
+// under the same name is not the local account's, and is left alone.
+func TestLocalAdminChangesEndSessions(t *testing.T) {
+	s := newTestStore(t)
+	ctx := context.Background()
+	now := time.Now().UTC()
+
+	for _, name := range []string{"breitner", "standby"} {
+		if err := s.CreateLocalAdmin(ctx, model.LocalAdmin{Username: name, PasswordHash: "x", CreatedAt: now}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	session := func(token, name string, local bool) {
+		t.Helper()
+		u := model.User{Username: name, IsAdmin: true, Local: local}
+		if err := s.CreateSession(ctx, token, u, now, now.Add(time.Hour)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	alive := func(token string) bool {
+		_, err := s.LookupSession(ctx, token, now)
+		return err == nil
+	}
+
+	session("local-1", "breitner", true)
+	session("directory-1", "breitner", false)
+	session("other-1", "standby", true)
+
+	if err := s.SetLocalAdminPassword(ctx, "breitner", "y"); err != nil {
+		t.Fatal(err)
+	}
+	if alive("local-1") {
+		t.Error("a session started with the old password survived the change")
+	}
+	if !alive("directory-1") || !alive("other-1") {
+		t.Error("changing one local password ended sessions that were not that account's")
+	}
+
+	session("local-2", "breitner", true)
+	if err := s.DeleteLocalAdmin(ctx, "breitner"); err != nil {
+		t.Fatal(err)
+	}
+	if alive("local-2") {
+		t.Error("a session of a removed account survived the removal")
+	}
+
+	// Refusing to remove the last account ends nothing.
+	if err := s.DeleteLocalAdmin(ctx, "standby"); !errors.Is(err, ErrLastLocalAdmin) {
+		t.Fatalf("got %v, want ErrLastLocalAdmin", err)
+	}
+	if !alive("other-1") {
+		t.Error("a refused removal still ended the account's session")
+	}
+}
+
+// TestRevokeSessions: one account's sessions, whatever backend started them,
+// or everybody's.
+func TestRevokeSessions(t *testing.T) {
+	s := newTestStore(t)
+	ctx := context.Background()
+	now := time.Now().UTC()
+
+	for token, name := range map[string]string{"a1": "alice", "a2": "alice", "b1": "bob"} {
+		if err := s.CreateSession(ctx, token, model.User{Username: name}, now, now.Add(time.Hour)); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	if n, err := s.RevokeSessions(ctx, "alice"); err != nil || n != 2 {
+		t.Fatalf("RevokeSessions(alice) = %d, %v; want 2", n, err)
+	}
+	if _, err := s.LookupSession(ctx, "b1", now); err != nil {
+		t.Error("revoking alice ended bob's session")
+	}
+	if n, err := s.RevokeAllSessions(ctx); err != nil || n != 1 {
+		t.Fatalf("RevokeAllSessions = %d, %v; want 1", n, err)
+	}
+}
+
 // TestSlugsInUse: only names that belong to an existing link come back, and a
 // withdrawn link still counts — its 410 is part of what a slug promises.
 func TestSlugsInUse(t *testing.T) {

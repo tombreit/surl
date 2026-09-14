@@ -28,11 +28,17 @@ keep its password somewhere you can reach without this service.
   surl admin list
   surl admin passwd <username> [--password-stdin]
   surl admin remove <username>
+  surl admin revoke-sessions <username> | --all
 
 Without --password-stdin a strong password is generated and printed once. With
 it, the password is read from standard input:
 
   printf '%s' "$PASSWORD" | surl admin passwd breitner --password-stdin
+
+passwd and remove sign the local account out everywhere. revoke-sessions does
+the same for any account, a directory one included — administrator status is
+decided at sign-in, so this is how taking somebody out of the group takes effect
+at once — or, with --all, for everybody.
 `
 
 // runAdmin implements `surl admin`.
@@ -65,6 +71,8 @@ func runAdmin(cfg config.Config, args []string) error {
 		return adminPasswd(ctx, st, args[1:])
 	case "remove", "rm", "delete":
 		return adminRemove(ctx, st, args[1:])
+	case "revoke-sessions":
+		return adminRevokeSessions(ctx, st, args[1:])
 	case "help", "-h", "--help":
 		os.Stdout.WriteString(adminUsage)
 		return nil
@@ -202,6 +210,35 @@ func adminRemove(ctx context.Context, st *store.Store, args []string) error {
 	}
 
 	fmt.Printf("Removed local administrator %q.\n", username)
+	return nil
+}
+
+func adminRevokeSessions(ctx context.Context, st *store.Store, args []string) error {
+	var (
+		n      int64
+		err    error
+		target string
+	)
+	if firstArg(args) == "--all" {
+		target = "every account"
+		n, err = st.RevokeAllSessions(ctx)
+	} else {
+		var username string
+		if username, err = adminUsername(firstArg(args)); err != nil {
+			return err
+		}
+		target = username
+		n, err = st.RevokeSessions(ctx, username)
+	}
+	if err != nil {
+		return err
+	}
+	if err := st.AddEvent(ctx, time.Now().UTC(), "cli", "revoke_sessions", "",
+		fmt.Sprintf("%s (%d sessions)", target, n)); err != nil {
+		return err
+	}
+
+	fmt.Printf("Ended %d session(s) for %s.\n", n, target)
 	return nil
 }
 

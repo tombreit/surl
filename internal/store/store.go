@@ -587,9 +587,20 @@ func (s *Store) ListLocalAdmins(ctx context.Context) ([]*model.LocalAdmin, error
 	return out, rows.Err()
 }
 
-// SetLocalAdminPassword replaces the stored hash.
+// SetLocalAdminPassword replaces the stored hash and ends the account's
+// sessions.
+//
+// A password is changed because it may be known to somebody else. A session
+// started with the old one would otherwise go on working for up to twelve
+// hours, which is exactly who the change was meant to lock out.
 func (s *Store) SetLocalAdminPassword(ctx context.Context, username, hash string) error {
-	res, err := s.rw.ExecContext(ctx,
+	tx, err := s.rw.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+
+	res, err := tx.ExecContext(ctx,
 		`UPDATE local_admins SET password_hash = ? WHERE username = ?`, hash, username)
 	if err != nil {
 		return err
@@ -597,26 +608,50 @@ func (s *Store) SetLocalAdminPassword(ctx context.Context, username, hash string
 	if n, _ := res.RowsAffected(); n == 0 {
 		return ErrNotFound
 	}
-	return nil
+	if err := deleteLocalSessionsTx(ctx, tx, username); err != nil {
+		return err
+	}
+	return tx.Commit()
 }
 
-// DeleteLocalAdmin removes an account.
+// deleteLocalSessionsTx ends every session a local account started. Only
+// those: a directory account cannot share the name, but a session it started
+// before the local account existed is not the local account's to end.
+func deleteLocalSessionsTx(ctx context.Context, tx *sql.Tx, username string) error {
+	_, err := tx.ExecContext(ctx,
+		`DELETE FROM sessions WHERE username = ? AND is_local = 1`, username)
+	return err
+}
+
+// DeleteLocalAdmin removes an account and ends its sessions, so a removed
+// account cannot go on being used in a browser that is still signed in.
 //
 // The last-admin check is part of the DELETE itself rather than a check made
 // before it, so two concurrent removals — `surl admin remove` runs in its own
-// process — cannot both pass it and delete each other's account. A single
-// statement also takes the write lock straight away and so waits out a busy
-// server; a read-then-write transaction would fail at once instead.
+// process — cannot both pass it and delete each other's account. The DELETE is
+// also the transaction's first statement, so it takes the write lock straight
+// away and waits out a busy server; reading first would make it fail at once
+// instead.
 func (s *Store) DeleteLocalAdmin(ctx context.Context, username string) error {
-	res, err := s.rw.ExecContext(ctx, `
+	tx, err := s.rw.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+
+	res, err := tx.ExecContext(ctx, `
 		DELETE FROM local_admins
 		WHERE username = ? AND (SELECT count(*) FROM local_admins) > 1`, username)
 	if err != nil {
 		return err
 	}
 	if n, _ := res.RowsAffected(); n > 0 {
-		return nil
+		if err := deleteLocalSessionsTx(ctx, tx, username); err != nil {
+			return err
+		}
+		return tx.Commit()
 	}
+	tx.Rollback()
 
 	// Nothing was deleted: either there is no such account, or it is the last.
 	if _, err := s.LocalAdmin(ctx, username); err != nil {
@@ -660,6 +695,30 @@ func (s *Store) LookupSession(ctx context.Context, token string, now time.Time) 
 func (s *Store) DeleteSession(ctx context.Context, token string) error {
 	_, err := s.rw.ExecContext(ctx, `DELETE FROM sessions WHERE token = ?`, token)
 	return err
+}
+
+// RevokeSessions ends every session of one account, local or from the
+// directory, and reports how many there were.
+//
+// Group membership is decided at sign-in and kept for the session, so this is
+// how somebody taken out of the administrator group, or whose account may be
+// in the wrong hands, loses access now rather than within twelve hours.
+func (s *Store) RevokeSessions(ctx context.Context, username string) (int64, error) {
+	res, err := s.rw.ExecContext(ctx, `DELETE FROM sessions WHERE username = ?`, username)
+	if err != nil {
+		return 0, err
+	}
+	return res.RowsAffected()
+}
+
+// RevokeAllSessions signs everybody out, for when a compromise is suspected
+// and nobody can say whose session is affected.
+func (s *Store) RevokeAllSessions(ctx context.Context) (int64, error) {
+	res, err := s.rw.ExecContext(ctx, `DELETE FROM sessions`)
+	if err != nil {
+		return 0, err
+	}
+	return res.RowsAffected()
 }
 
 // GCSessions deletes expired sessions. LookupSession filters on expiry anyway,
