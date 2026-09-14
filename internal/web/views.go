@@ -241,7 +241,9 @@ func (a *App) handleLoginSubmit(w http.ResponseWriter, r *http.Request) {
 	// the answer turns out to be something else; see loginLimiter.Attempt.
 	keys := limiterKeys(username, ip)
 	if !a.limiter.Attempt(keys, now) {
-		slog.Warn("login rate limited", "username", username, "ip", ip.String())
+		// Not the username: after a run of failures it is as likely to be a
+		// password typed into the wrong field as an account name.
+		slog.Warn("login rate limited", "ip", ip.String())
 		fail(http.StatusTooManyRequests,
 			"Too many failed sign-in attempts. Please wait a few minutes and try again.")
 		return
@@ -259,7 +261,11 @@ func (a *App) handleLoginSubmit(w http.ResponseWriter, r *http.Request) {
 	user, err := a.auth.Authenticate(r.Context(), username, password)
 	switch {
 	case errors.Is(err, auth.ErrInvalidCredentials):
-		a.audit(r.Context(), now, strings.ToLower(username), "login_denied", "", "invalid credentials")
+		// The typed name is not recorded. A refused sign-in is where a password
+		// typed into the username field ends up, and the audit trail is kept
+		// in every nightly snapshot. unrecognisedActor still records that it
+		// happened, and when.
+		a.audit(r.Context(), now, unrecognisedActor, "login_denied", "", "invalid credentials")
 		// Deliberately does not say whether the account exists.
 		fail(http.StatusUnauthorized, "That username or password was not accepted.")
 		return
@@ -289,6 +295,10 @@ func (a *App) handleLoginSubmit(w http.ResponseWriter, r *http.Request) {
 
 	http.Redirect(w, r, next, http.StatusSeeOther)
 }
+
+// unrecognisedActor stands in the audit trail for a name that was typed but not
+// accepted.
+const unrecognisedActor = "(unrecognised)"
 
 // audit appends to the trail. A failure cannot fail the sign-in it records,
 // but it must not vanish either: the trail is the one place a refused attempt

@@ -227,9 +227,12 @@ processing activities. This describes the program; it is not legal advice.
   That is kept as long as the link exists, and deliberately outlives the
   directory account: the point is to know whom to ask about a printed link
   years later. A session holds the same three fields for at most 12 hours.
-- **The audit trail** records sign-ins, refused sign-ins (with the name that was
-  typed) and every change to a link. Neither it nor the daily visit counts are
-  ever pruned.
+- **The audit trail** records sign-ins and every change to a link, which are
+  never pruned, and refused sign-ins, which are deleted after 90 days by the
+  nightly maintenance. A refusal for a wrong password or an unknown name does
+  not record what was typed, because that is where a password entered into the
+  username field would end up; a refusal for an account outside the required
+  group records the account. The daily visit counts are never pruned either.
 - **Copies.** `backup/` in the data directory holds the last `SURL_BACKUP_KEEP`
   snapshots (14 by default) and a CSV of every link, and both contain all of
   the above. A deleted link leaves the live database at once and the snapshots

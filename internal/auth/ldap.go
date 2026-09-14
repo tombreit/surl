@@ -271,8 +271,16 @@ func (c LDAPConfig) Authenticate(ctx context.Context, identifier, password strin
 		// ambiguous, e.g. a mail address that collides with someone's
 		// sAMAccountName. Both are refusals, and both look identical from
 		// outside so the form cannot be used to enumerate accounts.
-		slog.Info("login rejected: user search did not match exactly one entry",
-			"identifier", identifier, "matches", len(res.Entries))
+		//
+		// The identifier is logged only when it matched something. A name that
+		// matches nothing is where a password typed into the username field
+		// shows up, and the journal is no place to keep one.
+		if len(res.Entries) == 0 {
+			slog.Info("login rejected: user search matched no entry")
+		} else {
+			slog.Info("login rejected: user search matched more than one entry",
+				"identifier", identifier, "matches", len(res.Entries))
+		}
 		return model.User{}, ErrInvalidCredentials
 	}
 	entry := res.Entries[0]

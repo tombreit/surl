@@ -124,6 +124,11 @@ func RunBackup(cfg config.Config) error {
 	return Run(context.Background(), cfg, st)
 }
 
+// LoginDeniedRetention is how long refused sign-ins stay in the audit trail.
+// Long enough to look into a run of them after the fact; not so long that the
+// trail becomes a record of everybody's mistakes and group changes.
+const LoginDeniedRetention = 90 * 24 * time.Hour
+
 // Run writes a consistent snapshot and refreshes the CSV export.
 //
 // Everything lands under <data>/backup, beside the database, so whatever copies
@@ -174,8 +179,15 @@ func Run(ctx context.Context, cfg config.Config, st *store.Store) error {
 		slog.Warn("session gc", "err", err)
 	}
 
+	// Refused sign-ins are about people, not links, so they age out.
+	pruned, err := st.PruneEvents(ctx, "login_denied", now.Add(-LoginDeniedRetention))
+	if err != nil {
+		slog.Warn("prune refused sign-ins", "err", err)
+	}
+
 	slog.Info("backup written", "snapshot", filepath.Base(snapshot),
-		"active_links", active, "total_links", len(all), "sessions_gc", n)
+		"active_links", active, "total_links", len(all), "sessions_gc", n,
+		"login_denied_pruned", pruned)
 	return nil
 }
 

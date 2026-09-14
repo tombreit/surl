@@ -695,6 +695,42 @@ func TestLocalAdminChangesEndSessions(t *testing.T) {
 	}
 }
 
+// TestPruneEvents: only old events of the named kind go; the record of what
+// happened to links is never touched.
+func TestPruneEvents(t *testing.T) {
+	s := newTestStore(t)
+	ctx := context.Background()
+	now := time.Now().UTC()
+	old := now.Add(-100 * 24 * time.Hour)
+
+	for _, e := range []struct {
+		at     time.Time
+		action string
+	}{
+		{old, "login_denied"},
+		{old, "login_denied"},
+		{now, "login_denied"},
+		{old, "update"},
+	} {
+		if err := s.AddEvent(ctx, e.at, "someone", e.action, "", ""); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	n, err := s.PruneEvents(ctx, "login_denied", now.Add(-90*24*time.Hour))
+	if err != nil || n != 2 {
+		t.Fatalf("PruneEvents removed %d (%v), want 2", n, err)
+	}
+
+	var left int
+	if err := s.rw.QueryRow(`SELECT count(*) FROM events`).Scan(&left); err != nil {
+		t.Fatal(err)
+	}
+	if left != 2 {
+		t.Errorf("%d events left, want the recent refusal and the old update", left)
+	}
+}
+
 // TestRevokeSessions: one account's sessions, whatever backend started them,
 // or everybody's.
 func TestRevokeSessions(t *testing.T) {

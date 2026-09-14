@@ -741,6 +741,21 @@ func (s *Store) AddEvent(ctx context.Context, at time.Time, actor, action, slug,
 	return err
 }
 
+// PruneEvents deletes events of one kind recorded before the given time, and
+// reports how many went.
+//
+// The trail is append-only for everything that changes a link. This exists for
+// the kinds that are about people rather than links, which should not be kept
+// for ever.
+func (s *Store) PruneEvents(ctx context.Context, action string, before time.Time) (int64, error) {
+	res, err := s.rw.ExecContext(ctx,
+		`DELETE FROM events WHERE action = ? AND at < ?`, action, model.FormatTS(before))
+	if err != nil {
+		return 0, err
+	}
+	return res.RowsAffected()
+}
+
 func addEventTx(ctx context.Context, tx *sql.Tx, at time.Time, actor, action, slug, detail string) error {
 	_, err := tx.ExecContext(ctx, `
 		INSERT INTO events (at, actor, action, slug, detail) VALUES (?, ?, ?, ?, ?)`,
