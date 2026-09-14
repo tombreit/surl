@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"net/http"
 	"runtime/debug"
+	"sync"
 	"time"
 
 	"github.com/tombreit/surl/internal/auth"
@@ -49,6 +50,10 @@ type App struct {
 	tmpl    map[string]*template.Template
 	hits    *hitBuffer
 	limiter *loginLimiter
+
+	// untrustedForwardWarning makes sure a proxy missing from
+	// SURL_TRUSTED_PROXIES is reported once, not on every sign-in.
+	untrustedForwardWarning sync.Once
 }
 
 // New wires up the application.

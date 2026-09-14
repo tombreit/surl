@@ -212,6 +212,13 @@ func (a *App) handleLoginSubmit(w http.ResponseWriter, r *http.Request) {
 	next := safeNext(r.PostFormValue("next"))
 	now := time.Now().UTC()
 	ip := clientIP(r, a.cfg.TrustedProxies)
+	if peer, untrusted := forwardedByUntrustedPeer(r, a.cfg.TrustedProxies); untrusted {
+		a.untrustedForwardWarning.Do(func() {
+			slog.Warn("X-Forwarded-For ignored: the peer is not in SURL_TRUSTED_PROXIES, "+
+				"so failed sign-ins are counted against its address. If it is your "+
+				"reverse proxy, add exactly this address", "peer", peer.String())
+		})
+	}
 
 	fail := func(status int, msg string) {
 		a.render(w, r, status, "login.html", map[string]any{

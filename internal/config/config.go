@@ -92,11 +92,16 @@ func Load() (Config, error) {
 	return cfg, nil
 }
 
-// DefaultTrustedProxies is loopback, the private ranges and link-local: a
-// reverse proxy on the same host, in the same container network or on the
-// local network. It is what surl trusted before this could be configured.
-const DefaultTrustedProxies = "127.0.0.0/8, ::1/128, 10.0.0.0/8, 172.16.0.0/12, " +
-	"192.168.0.0/16, fc00::/7, 169.254.0.0/16, fe80::/10"
+// DefaultTrustedProxies is loopback only: a reverse proxy on the same host.
+//
+// It used to include the private ranges, which is wrong for exactly the
+// installation surl is built for. The people signing in to an institute's
+// backend come from private addresses themselves, so a trusted 10.0.0.0/8 let
+// any of them put a made-up address in X-Forwarded-For and have every failed
+// sign-in counted against somebody else. A proxy anywhere but loopback — a
+// container network, another host — has to be named in SURL_TRUSTED_PROXIES,
+// and a range that holds clients must never be.
+const DefaultTrustedProxies = "127.0.0.0/8, ::1/128"
 
 // parseTrustedProxies reads SURL_TRUSTED_PROXIES: addresses and CIDR ranges
 // separated by commas, or "none" to believe no X-Forwarded-For at all — the

@@ -64,6 +64,22 @@ func isTrusted(ip netip.Addr, trusted []netip.Prefix) bool {
 	return false
 }
 
+// forwardedByUntrustedPeer reports the peer when a request carries
+// X-Forwarded-For but came from an address that is not a trusted proxy.
+//
+// The header is ignored then, which is right for a client that wrote it
+// itself. But a real proxy that is missing from SURL_TRUSTED_PROXIES looks the
+// same, and there every sign-in failure is counted against the proxy's own
+// address: five mistakes by anyone lock everyone out. Saying so is the only
+// way that gets noticed before it happens.
+func forwardedByUntrustedPeer(r *http.Request, trusted []netip.Prefix) (netip.Addr, bool) {
+	if r.Header.Get("X-Forwarded-For") == "" {
+		return netip.Addr{}, false
+	}
+	peer := peerIP(r)
+	return peer, !isTrusted(peer, trusted)
+}
+
 func peerIP(r *http.Request) netip.Addr {
 	host, _, err := net.SplitHostPort(r.RemoteAddr)
 	if err != nil {

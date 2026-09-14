@@ -285,7 +285,7 @@ Everything is read from the environment:
 | `SURL_BASE_URL` | `http://127.0.0.1:8080` | Public origin. **Every short link and every QR code encodes this**, and it is never taken from the `Host` header |
 | `SURL_ADMIN_BASE_URL` | — | Only if the backend is served from a different name than the short domain |
 | `SURL_SECURE_COOKIES` | `1` | Set to `0` only when serving over plain http |
-| `SURL_TRUSTED_PROXIES` | loopback, private and link-local ranges | Proxies whose `X-Forwarded-For` is believed when failed sign-ins are counted per address. Addresses and CIDR ranges, comma-separated, or `none` when nothing sits in front |
+| `SURL_TRUSTED_PROXIES` | loopback | Proxies whose `X-Forwarded-For` is believed when failed sign-ins are counted per address. Addresses and CIDR ranges, comma-separated, or `none` when nothing sits in front. Never a range users sign in from |
 | `SURL_LOG_LEVEL` | `info` | `debug`, `info`, `warn`, `error` |
 | `SURL_SLUG_LENGTH` | `7` | 32⁷ ≈ 3.4 × 10¹⁰ names |
 | `SURL_BACKUP_KEEP` | `14` | Snapshots to keep |
@@ -485,10 +485,14 @@ Why each part is there:
   request: every short link and QR code comes from `SURL_BASE_URL`. The one
   header it reads, `X-Forwarded-For`, is appended by `mod_proxy_http` unasked,
   and it is used only to count failed sign-ins per address. Apache on the same
-  host or on a private network is covered by the default
-  `SURL_TRUSTED_PROXIES`. If a load balancer sits in front of Apache, make sure
-  its address is covered too. If surl is reachable with nothing in front of it,
-  set `SURL_TRUSTED_PROXIES=none`.
+  host, talking to surl over loopback, is covered by the default
+  `SURL_TRUSTED_PROXIES`. Anything else, such as a container network or a load
+  balancer in front of Apache, has to be named there, by its own address and
+  not by a range your users sign in from: a trusted client could write any
+  address into the header. surl logs a warning naming the peer when the header
+  arrives from one it does not trust, which is how a missing entry shows up.
+  If surl is reachable with nothing in front of it, set
+  `SURL_TRUSTED_PROXIES=none`.
 - **HSTS belongs here**, because only the proxy knows the connection was
   encrypted, and it is what stops a first visit over `http://` from being
   intercepted before the redirect. The `:80` redirect is permanent, but it only

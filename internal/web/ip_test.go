@@ -46,6 +46,37 @@ func TestClientIP(t *testing.T) {
 		})
 	}
 
+	// A client inside a trusted range can forge whatever sits to its left. That
+	// is why a range users sign in from must never be trusted: here 10.1.2.3 is
+	// a client, and its made-up entry is what comes back.
+	forged := httptest.NewRequest("POST", "/manage/login", nil)
+	forged.RemoteAddr = "127.0.0.1:4000"
+	forged.Header.Set("X-Forwarded-For", "198.51.100.1, 10.1.2.3")
+	loopbackOnly := []netip.Prefix{netip.MustParsePrefix("127.0.0.0/8")}
+	if got := clientIP(forged, loopbackOnly); got != netip.MustParseAddr("10.1.2.3") {
+		t.Errorf("with only loopback trusted, the client's forged entry was believed: got %s", got)
+	}
+
+	// The warning for a proxy missing from the list: the header came from a
+	// peer that is not trusted. No header, or a trusted peer, is no warning.
+	for _, tc := range []struct {
+		peer, xff string
+		want      bool
+	}{
+		{"10.88.0.1:4000", "10.1.2.3", true},
+		{"127.0.0.1:4000", "10.1.2.3", false},
+		{"10.88.0.1:4000", "", false},
+	} {
+		r := httptest.NewRequest("POST", "/manage/login", nil)
+		r.RemoteAddr = tc.peer
+		if tc.xff != "" {
+			r.Header.Set("X-Forwarded-For", tc.xff)
+		}
+		if _, got := forwardedByUntrustedPeer(r, loopbackOnly); got != tc.want {
+			t.Errorf("peer %s, header %q: warned = %v, want %v", tc.peer, tc.xff, got, tc.want)
+		}
+	}
+
 	// SURL_TRUSTED_PROXIES=none: nothing in front, so no header is believed,
 	// not even from loopback.
 	r := httptest.NewRequest("POST", "/manage/login", nil)

@@ -16,20 +16,22 @@ func TestParseTrustedProxies(t *testing.T) {
 		return false
 	}
 
-	// The default keeps what surl trusted before this was configurable.
+	// The default trusts loopback and nothing else. The private ranges are where
+	// an institute's own clients sign in from, and trusting them would let any
+	// of those clients choose the address its failures are counted against.
 	def, err := parseTrustedProxies(DefaultTrustedProxies)
 	if err != nil {
 		t.Fatalf("the default does not parse: %v", err)
 	}
-	for _, addr := range []string{"127.0.0.1", "::1", "10.1.2.3", "172.16.5.4",
-		"192.168.1.1", "fd00::1", "169.254.1.1", "fe80::1"} {
+	for _, addr := range []string{"127.0.0.1", "::1"} {
 		if !trusts(def, addr) {
 			t.Errorf("the default does not trust %s", addr)
 		}
 	}
-	for _, addr := range []string{"203.0.113.9", "2001:db8::1", "172.32.0.1"} {
+	for _, addr := range []string{"10.1.2.3", "172.16.5.4", "192.168.1.1", "fd00::1",
+		"169.254.1.1", "fe80::1", "203.0.113.9", "2001:db8::1"} {
 		if trusts(def, addr) {
-			t.Errorf("the default trusts the public address %s", addr)
+			t.Errorf("the default trusts %s, which may be a client", addr)
 		}
 	}
 
