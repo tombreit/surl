@@ -51,6 +51,10 @@ type App struct {
 	hits    *hitBuffer
 	limiter *loginLimiter
 
+	// loginSlots holds one token per sign-in being checked right now; see
+	// maxConcurrentLogins.
+	loginSlots chan struct{}
+
 	// untrustedForwardWarning makes sure a proxy missing from
 	// SURL_TRUSTED_PROXIES is reported once, not on every sign-in.
 	untrustedForwardWarning sync.Once
@@ -64,6 +68,8 @@ func New(cfg config.Config, st *store.Store, commit string) (*App, error) {
 		store:   st,
 		build:   newBuildInfo(commit),
 		limiter: newLoginLimiter(),
+
+		loginSlots: make(chan struct{}, maxConcurrentLogins),
 	}
 
 	// Local administrator accounts always come first, so they keep working when

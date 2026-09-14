@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/netip"
 	"net/url"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -168,42 +169,85 @@ func newLoginLimiter() *loginLimiter {
 	}
 }
 
-// Allow reports whether another attempt may be made for this key.
-func (l *loginLimiter) Allow(key string, now time.Time) bool {
+// Attempt reserves one attempt on every key, or on none of them, and reports
+// whether it may go ahead.
+//
+// The reservation is made before the password is checked, and it counts as a
+// failure until the caller says otherwise with Reset or Release. Checking first
+// and recording the failure only once the directory had answered left a
+// window as long as a bind: a burst of requests for one account all passed the
+// check before any of them failed, and every one of them reached Active
+// Directory — the lockout this limiter exists to prevent.
+//
+// A refused attempt stores nothing, on any key. Otherwise a stream of made-up
+// usernames from one address, refused on the address, would still grow the
+// map one username at a time.
+func (l *loginLimiter) Attempt(keys []string, now time.Time) bool {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 
 	cutoff := now.Add(-l.window)
-	kept := l.attempts[key][:0]
-	for _, t := range l.attempts[key] {
-		if t.After(cutoff) {
-			kept = append(kept, t)
+	allowed := true
+	for _, key := range keys {
+		kept := l.attempts[key][:0]
+		for _, t := range l.attempts[key] {
+			if t.After(cutoff) {
+				kept = append(kept, t)
+			}
+		}
+		if len(kept) == 0 {
+			delete(l.attempts, key)
+		} else {
+			l.attempts[key] = kept
+		}
+		if len(kept) >= l.max {
+			allowed = false
 		}
 	}
-	// A key with no recent failures is not stored: every attempt is checked
-	// here, including ones then refused on another key, so storing it would
-	// let a stream of made-up usernames grow the map at request rate.
-	if len(kept) == 0 {
-		delete(l.attempts, key)
-		return true
+	if !allowed {
+		return false
 	}
-	l.attempts[key] = kept
-	return len(kept) < l.max
+	for _, key := range keys {
+		l.attempts[key] = append(l.attempts[key], now)
+	}
+	return true
 }
 
-// Fail records a failed attempt.
-func (l *loginLimiter) Fail(key string, now time.Time) {
+// Release gives back an attempt reserved at the given time that turned out
+// not to be a failure: a correct password outside the required group, or a
+// directory that could not be asked.
+func (l *loginLimiter) Release(keys []string, at time.Time) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	l.attempts[key] = append(l.attempts[key], now)
+	for _, key := range keys {
+		ts := l.attempts[key]
+		if i := slices.Index(ts, at); i >= 0 {
+			ts = slices.Delete(ts, i, i+1)
+		}
+		if len(ts) == 0 {
+			delete(l.attempts, key)
+		} else {
+			l.attempts[key] = ts
+		}
+	}
 }
 
-// Reset clears the counter after a successful login.
-func (l *loginLimiter) Reset(key string) {
+// Reset clears the counters after a successful login.
+func (l *loginLimiter) Reset(keys []string) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	delete(l.attempts, key)
+	for _, key := range keys {
+		delete(l.attempts, key)
+	}
 }
+
+// maxConcurrentLogins bounds how many sign-ins are checked at once.
+//
+// Each one costs a bcrypt comparison and two TLS connections to a domain
+// controller. The per-key limits cap how many a single address or account
+// gets; this caps what everyone together can make the service and the
+// directory do at the same moment.
+const maxConcurrentLogins = 8
 
 // gc drops counters that have aged out, so the map cannot grow without bound.
 func (l *loginLimiter) gc(now time.Time) {

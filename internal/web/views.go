@@ -237,27 +237,34 @@ func (a *App) handleLoginSubmit(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// Reserved before the password is checked, and kept as a failure unless
+	// the answer turns out to be something else; see loginLimiter.Attempt.
 	keys := limiterKeys(username, ip)
-	for _, k := range keys {
-		if !a.limiter.Allow(k, now) {
-			slog.Warn("login rate limited", "username", username, "ip", ip.String())
-			fail(http.StatusTooManyRequests,
-				"Too many failed sign-in attempts. Please wait a few minutes and try again.")
-			return
-		}
+	if !a.limiter.Attempt(keys, now) {
+		slog.Warn("login rate limited", "username", username, "ip", ip.String())
+		fail(http.StatusTooManyRequests,
+			"Too many failed sign-in attempts. Please wait a few minutes and try again.")
+		return
+	}
+
+	select {
+	case a.loginSlots <- struct{}{}:
+		defer func() { <-a.loginSlots }()
+	case <-r.Context().Done():
+		// Nobody is waiting for the answer, and nothing was tried.
+		a.limiter.Release(keys, now)
+		return
 	}
 
 	user, err := a.auth.Authenticate(r.Context(), username, password)
 	switch {
 	case errors.Is(err, auth.ErrInvalidCredentials):
-		for _, k := range keys {
-			a.limiter.Fail(k, now)
-		}
 		a.audit(r.Context(), now, strings.ToLower(username), "login_denied", "", "invalid credentials")
 		// Deliberately does not say whether the account exists.
 		fail(http.StatusUnauthorized, "That username or password was not accepted.")
 		return
 	case errors.Is(err, auth.ErrNotAuthorised):
+		a.limiter.Release(keys, now)
 		a.audit(r.Context(), now, strings.ToLower(username), "login_denied", "", "not in required group")
 		// A correct password with the wrong group deserves an actionable
 		// message; a wrong password must not get one.
@@ -265,15 +272,14 @@ func (a *App) handleLoginSubmit(w http.ResponseWriter, r *http.Request) {
 			"Your account is not authorised to use this service. Please contact IT if you think it should be.")
 		return
 	case err != nil:
+		a.limiter.Release(keys, now)
 		slog.Error("authentication backend error", "err", err)
 		fail(http.StatusInternalServerError,
 			"The directory service could not be reached. Please try again shortly.")
 		return
 	}
 
-	for _, k := range keys {
-		a.limiter.Reset(k)
-	}
+	a.limiter.Reset(keys)
 	if err := a.startSession(w, r, user); err != nil {
 		slog.Error("create session", "err", err)
 		fail(http.StatusInternalServerError, "Could not start a session.")

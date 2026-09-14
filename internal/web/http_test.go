@@ -16,6 +16,8 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -245,35 +247,68 @@ func TestLoginNextIsNotAnOpenRedirect(t *testing.T) {
 	}
 }
 
-// TestLoginLimiterStoresOnlyFailures: every sign-in attempt is checked against
-// the limiter, including ones then refused on another key, so a key with no
-// failures must leave nothing behind — or made-up usernames would grow the map
-// at request rate.
-func TestLoginLimiterStoresOnlyFailures(t *testing.T) {
+// TestLoginLimiterCountsAttempts: an attempt counts from the moment it is
+// made, a refused one leaves nothing behind on any key, and a released or
+// aged-out one is gone.
+func TestLoginLimiterCountsAttempts(t *testing.T) {
 	l := newLoginLimiter()
 	now := time.Now().UTC()
 
-	for i := range 1000 {
-		if !l.Allow(fmt.Sprintf("user:made-up-%d", i), now) {
-			t.Fatal("a key with no failures was refused")
+	for range l.max {
+		if !l.Attempt([]string{"user:bob", "ip:192.0.2.1"}, now) {
+			t.Fatal("an attempt under the limit was refused")
 		}
 	}
-	if n := len(l.attempts); n != 0 {
-		t.Fatalf("checking unknown keys left %d entries in the limiter", n)
+	if l.Attempt([]string{"user:bob", "ip:192.0.2.2"}, now) {
+		t.Errorf("%d attempts did not block the account", l.max)
 	}
 
-	// Real failures are still counted, still block, and still age out.
-	for range l.max {
-		l.Fail("user:bob", now)
+	// Refused on the address, so the made-up usernames must not be stored:
+	// otherwise they would grow the map one request at a time.
+	for i := range 1000 {
+		if l.Attempt([]string{fmt.Sprintf("user:made-up-%d", i), "ip:192.0.2.1"}, now) {
+			t.Fatal("an attempt from a blocked address was allowed")
+		}
 	}
-	if l.Allow("user:bob", now) {
-		t.Errorf("%d failures did not block the key", l.max)
+	if n := len(l.attempts); n != 2 {
+		t.Fatalf("refused attempts left %d keys in the limiter, want the 2 real ones", n)
 	}
-	if !l.Allow("user:bob", now.Add(l.window+time.Second)) {
+
+	// A released attempt no longer counts.
+	l.Release([]string{"user:bob", "ip:192.0.2.1"}, now)
+	if !l.Attempt([]string{"user:bob", "ip:192.0.2.3"}, now) {
+		t.Error("a released attempt still counted")
+	}
+
+	if !l.Attempt([]string{"user:bob"}, now.Add(l.window+time.Second)) {
 		t.Error("the key was still blocked after the window")
 	}
+	l.Reset([]string{"user:bob", "ip:192.0.2.1", "ip:192.0.2.3"})
 	if n := len(l.attempts); n != 0 {
-		t.Errorf("an aged-out key left %d entries in the limiter", n)
+		t.Errorf("reset left %d entries in the limiter", n)
+	}
+}
+
+// TestLoginLimiterHoldsUnderConcurrency: a burst for one account must not get
+// more attempts than the limit because they all arrived before any had failed.
+func TestLoginLimiterHoldsUnderConcurrency(t *testing.T) {
+	l := newLoginLimiter()
+	now := time.Now().UTC()
+
+	var wg sync.WaitGroup
+	var allowed atomic.Int32
+	for i := range 200 {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			if l.Attempt([]string{"user:bob", fmt.Sprintf("ip:192.0.2.%d", i%250)}, now) {
+				allowed.Add(1)
+			}
+		}()
+	}
+	wg.Wait()
+	if got := int(allowed.Load()); got != l.max {
+		t.Fatalf("%d concurrent attempts on one account got through, want %d", got, l.max)
 	}
 }
 
