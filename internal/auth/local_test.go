@@ -8,19 +8,24 @@ import (
 	"time"
 
 	"github.com/tombreit/surl/internal/model"
+	"github.com/tombreit/surl/internal/store"
 )
 
 // fakeLocalStore stands in for the database.
 type fakeLocalStore struct {
 	admins  map[string]*model.LocalAdmin
 	touched []string
+	fail    error // returned by every lookup when set
 }
 
 func (f *fakeLocalStore) LocalAdmin(_ context.Context, username string) (*model.LocalAdmin, error) {
+	if f.fail != nil {
+		return nil, f.fail
+	}
 	if a, ok := f.admins[username]; ok {
 		return a, nil
 	}
-	return nil, errors.New("not found")
+	return nil, store.ErrNotFound
 }
 
 func (f *fakeLocalStore) TouchLocalAdminLogin(_ context.Context, username string, _ time.Time) error {
@@ -84,6 +89,28 @@ func TestLocalUnknownAccountDefers(t *testing.T) {
 	_, err := local.Authenticate(context.Background(), "someone", "a password long enough")
 	if !errors.Is(err, errUnknownAccount) {
 		t.Fatalf("got %v, want the sentinel that lets the directory be tried", err)
+	}
+}
+
+// TestLocalLookupFailureDoesNotDefer: a database that could not be asked might
+// hold the name, so the sign-in fails instead of going on to the directory,
+// where an account of the same name could get in past the local password.
+func TestLocalLookupFailureDoesNotDefer(t *testing.T) {
+	reached := false
+	chain := Chain{
+		NewLocal(&fakeLocalStore{fail: errors.New("database is locked")}),
+		stubBackend{user: model.User{Username: "breitner"}, called: &reached},
+	}
+
+	_, err := chain.Authenticate(context.Background(), "breitner", "a password long enough")
+	if err == nil {
+		t.Fatal("the sign-in succeeded while the local accounts could not be read")
+	}
+	if errors.Is(err, ErrInvalidCredentials) {
+		t.Error("an outage was reported as a wrong password")
+	}
+	if reached {
+		t.Error("the directory was asked about a name the local accounts could not rule out")
 	}
 }
 

@@ -12,6 +12,7 @@ import (
 	"golang.org/x/crypto/bcrypt"
 
 	"github.com/tombreit/surl/internal/model"
+	"github.com/tombreit/surl/internal/store"
 )
 
 // bcryptCost is deliberately above the library default. These accounts are few
@@ -21,9 +22,14 @@ const bcryptCost = 12
 // decoyHash is a valid bcrypt hash of a password nobody knows.
 //
 // It is compared against when no account of that name exists, so that a missing
-// account takes the same time as a wrong password. Without it, response timing
-// would say which names are local administrators — the accounts most worth
-// attacking.
+// account takes the same time as a wrong password here. Without it, response
+// timing would say which names are local administrators — the accounts most
+// worth attacking — even with no directory configured.
+//
+// With a directory it is only a partial cover: a name that is not local goes on
+// to the directory, and that round trip is slower than a refused local password.
+// What keeps timing from being a useful way to list local accounts is the
+// sign-in rate limit, which counts each such probe as a failure.
 const decoyHash = "$2a$12$aCc7QwLzv/wniyzhf5YyDuaic7AIugv.52qLhkY1w63NwfMzLHsBq"
 
 // errUnknownAccount tells Chain that this backend has never heard of the name
@@ -70,10 +76,17 @@ func (l *LocalAuthenticator) Authenticate(ctx context.Context, identifier, passw
 	defer cancel()
 
 	admin, err := l.store.LocalAdmin(ctx, username)
-	if err != nil {
+	if errors.Is(err, store.ErrNotFound) {
 		// Spend the same time as a real comparison before answering.
 		_ = bcrypt.CompareHashAndPassword([]byte(decoyHash), []byte(password))
 		return model.User{}, errUnknownAccount
+	}
+	if err != nil {
+		// Only a name this backend knows it does not have may go on to the
+		// directory. A database that could not be asked might hold an account
+		// of that name, and deferring then would let a directory account of
+		// the same name sign in past the local password.
+		return model.User{}, fmt.Errorf("look up local administrator: %w", err)
 	}
 
 	if err := bcrypt.CompareHashAndPassword([]byte(admin.PasswordHash), []byte(password)); err != nil {

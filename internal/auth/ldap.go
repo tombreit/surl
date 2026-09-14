@@ -278,6 +278,17 @@ func (c LDAPConfig) Authenticate(ctx context.Context, identifier, password strin
 	entry := res.Entries[0]
 	userDN := entry.DN
 
+	// The account name is the identity every link and session is filed under.
+	// An entry without one — possible with a custom SURL_LDAP_USER_FILTER that
+	// matches something other than a user — would start a session belonging to
+	// nobody in particular, so it is refused before a password is tried.
+	username := strings.ToLower(entry.GetAttributeValue("sAMAccountName"))
+	if username == "" {
+		slog.Warn("login rejected: the directory entry has no sAMAccountName",
+			"identifier", identifier, "dn", userDN)
+		return model.User{}, ErrInvalidCredentials
+	}
+
 	// 2b. UF_ACCOUNTDISABLE. AD refuses the bind for a disabled account anyway;
 	//     checking here only makes the log line clearer.
 	if uac := entry.GetAttributeValue("userAccountControl"); uac != "" {
@@ -332,7 +343,7 @@ func (c LDAPConfig) Authenticate(ctx context.Context, identifier, password strin
 	}
 
 	return model.User{
-		Username: strings.ToLower(entry.GetAttributeValue("sAMAccountName")),
+		Username: username,
 		DisplayName: cmp.Or(
 			entry.GetAttributeValue("displayName"),
 			entry.GetAttributeValue("cn"),
