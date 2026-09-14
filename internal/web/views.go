@@ -5,9 +5,11 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io/fs"
 	"log/slog"
 	"net/http"
 	"net/url"
+	"path"
 	"regexp"
 	"strings"
 	"time"
@@ -65,6 +67,13 @@ func (a *App) handleStatic(w http.ResponseWriter, r *http.Request) {
 	// A bare /static/ names no file. Serving the directory index would list
 	// the assets; refuse instead.
 	if rest == "" {
+		http.NotFound(w, r)
+		return
+	}
+	// Answered here rather than by the file server, so a miss does not go out
+	// under the year-long cache header below: an asset added in the next
+	// release would otherwise stay a 404 in every cache that saw the miss.
+	if _, err := fs.Stat(staticFS, "static/"+rest); err != nil {
 		http.NotFound(w, r)
 		return
 	}
@@ -781,14 +790,36 @@ func (a *App) shortURL(slug string) string {
 // Anything else — an absolute URL, a protocol-relative //evil.example, a path
 // outside /manage/ — is discarded. An open redirect on the sign-in page of a
 // URL shortener would be a particularly bad joke.
+//
+// The prefix is checked on the cleaned path, not the one that arrived:
+// "/manage/../abc" starts with /manage/, but http.Redirect and the browser both
+// resolve it to /abc, which is a short link and can send anyone anywhere. A
+// percent-encoded dot is refused outright, because browsers resolve "%2e%2e"
+// as ".." too and path.Clean does not.
 func safeNext(next string) string {
-	if next == "" || !strings.HasPrefix(next, "/manage/") || strings.HasPrefix(next, "//") {
-		return "/manage/"
+	const fallback = "/manage/"
+	if next == "" || strings.HasPrefix(next, "//") ||
+		strings.Contains(strings.ToLower(next), "%2e") {
+		return fallback
 	}
-	if strings.ContainsAny(next, "\\\r\n") {
-		return "/manage/"
+	for i := 0; i < len(next); i++ {
+		if c := next[i]; c == '\\' || c < 0x20 || c == 0x7f {
+			return fallback
+		}
 	}
-	return next
+
+	p, query, hasQuery := strings.Cut(next, "?")
+	cleaned := path.Clean(p)
+	if strings.HasSuffix(p, "/") && cleaned != "/" {
+		cleaned += "/"
+	}
+	if !strings.HasPrefix(cleaned, "/manage/") {
+		return fallback
+	}
+	if hasQuery {
+		cleaned += "?" + query
+	}
+	return cleaned
 }
 
 // userError is a refusal written for the person who submitted the form, and

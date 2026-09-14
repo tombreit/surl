@@ -233,9 +233,16 @@ func (a *App) securityHeaders(next http.Handler) http.Handler {
 		h.Set("X-Content-Type-Options", "nosniff")
 		h.Set("Referrer-Policy", "same-origin")
 		// The UI loads nothing from anywhere else, so the policy can be strict.
+		// object-src is spelled out although default-src covers it: plugins
+		// are the one kind of content no page here has a use for at all.
 		h.Set("Content-Security-Policy",
 			"default-src 'self'; img-src 'self' data:; style-src 'self'; script-src 'self'; "+
-				"form-action 'self'; frame-ancestors 'none'; base-uri 'none'")
+				"object-src 'none'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'")
+		// A page opened from here — a destination, the QR generator — gets no
+		// handle on this window, even from a link that forgot rel="noopener".
+		h.Set("Cross-Origin-Opener-Policy", "same-origin")
+		// Nothing here needs a camera, a microphone or a location.
+		h.Set("Permissions-Policy", "camera=(), microphone=(), geolocation=()")
 		next.ServeHTTP(w, r)
 	})
 }

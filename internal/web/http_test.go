@@ -231,6 +231,13 @@ func TestLoginNextIsNotAnOpenRedirect(t *testing.T) {
 		"/etc/passwd",
 		"http://evil.example/manage/",
 		"/manage/\r\nX-Injected: 1",
+		// Start with /manage/ but resolve to a short link, which redirects
+		// anywhere.
+		"/manage/../abc",
+		"/manage/%2e%2e/abc",
+		"/manage/%2E%2E/abc",
+		"/manage/./../abc",
+		"/manage/\t/../abc",
 	} {
 		resp, err := c.PostForm(srv.URL+"/manage/login", url.Values{
 			"username": {"alice"}, "password": {testPassword}, "next": {hostile},
@@ -244,6 +251,95 @@ func TestLoginNextIsNotAnOpenRedirect(t *testing.T) {
 		if !strings.HasPrefix(loc, "/manage/") || strings.HasPrefix(loc, "//") {
 			t.Errorf("next=%q redirected to %q, which leaves the backend", hostile, loc)
 		}
+	}
+}
+
+// TestSafeNextKeepsWhatIsHarmless: the cleaning must not break a real return
+// address, trailing slash and query included.
+func TestSafeNextKeepsWhatIsHarmless(t *testing.T) {
+	for next, want := range map[string]string{
+		"/manage/":                    "/manage/",
+		"/manage/links/abc":           "/manage/links/abc",
+		"/manage/links/abc/":          "/manage/links/abc/",
+		"/manage/?scope=all&q=a/../b": "/manage/?scope=all&q=a/../b",
+		"/manage/links/../links/abc":  "/manage/links/abc",
+		"/manage/..":                  "/manage/",
+		"/manage":                     "/manage/",
+		"":                            "/manage/",
+	} {
+		if got := safeNext(next); got != want {
+			t.Errorf("safeNext(%q) = %q, want %q", next, got, want)
+		}
+	}
+}
+
+// TestSecurityHeadersOnEveryResponse: the headers come from middleware, so a
+// public response carries them as much as a backend page does.
+func TestSecurityHeadersOnEveryResponse(t *testing.T) {
+	srv, c := newTestServer(t)
+
+	for _, p := range []string{"/healthz", "/manage/login", "/neverexisted"} {
+		resp, err := c.Get(srv.URL + p)
+		if err != nil {
+			t.Fatal(err)
+		}
+		resp.Body.Close()
+		h := resp.Header
+		if !strings.Contains(h.Get("Content-Security-Policy"), "object-src 'none'") {
+			t.Errorf("%s: CSP %q does not refuse plugins", p, h.Get("Content-Security-Policy"))
+		}
+		if h.Get("Cross-Origin-Opener-Policy") != "same-origin" {
+			t.Errorf("%s: Cross-Origin-Opener-Policy = %q", p, h.Get("Cross-Origin-Opener-Policy"))
+		}
+		if !strings.Contains(h.Get("Permissions-Policy"), "camera=()") {
+			t.Errorf("%s: Permissions-Policy = %q", p, h.Get("Permissions-Policy"))
+		}
+	}
+}
+
+// TestMissingAssetIsNotCachedForever: only a file that exists goes out under
+// the immutable header.
+func TestMissingAssetIsNotCachedForever(t *testing.T) {
+	srv, c := newTestServer(t)
+
+	resp, err := c.Get(srv.URL + assetURL("does-not-exist.css"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusNotFound {
+		t.Fatalf("a missing asset returned %d, want 404", resp.StatusCode)
+	}
+	if strings.Contains(resp.Header.Get("Cache-Control"), "immutable") {
+		t.Errorf("a missing asset was marked %q", resp.Header.Get("Cache-Control"))
+	}
+}
+
+// TestSigningInAgainEndsTheOldSession: the cookie a new sign-in replaces must
+// not go on working for anyone who kept a copy of it.
+func TestSigningInAgainEndsTheOldSession(t *testing.T) {
+	srv, c := newTestServer(t)
+	u, _ := url.Parse(srv.URL)
+
+	login(t, srv, c, "alice")
+	first := c.Jar.Cookies(u)
+
+	// The sign-in form redirects a signed-in visitor, but a POST still signs in.
+	login(t, srv, c, "alice")
+
+	stale := newClient()
+	stale.Jar.SetCookies(u, first)
+	resp, err := stale.Get(srv.URL + "/manage/")
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusFound || !strings.HasPrefix(resp.Header.Get("Location"), "/manage/login") {
+		t.Errorf("the replaced session still works: %d %s", resp.StatusCode, resp.Header.Get("Location"))
+	}
+
+	if page := get(t, c, srv.URL+"/manage/"); !strings.Contains(page, "Your links") {
+		t.Error("the new session does not work")
 	}
 }
 

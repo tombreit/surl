@@ -60,6 +60,14 @@ func (a *App) startSession(w http.ResponseWriter, r *http.Request, u model.User)
 		return err
 	}
 
+	// Signing in again, or as somebody else, replaces the cookie; the session
+	// it named must not stay valid behind it for the rest of its twelve hours.
+	if old, err := r.Cookie(a.cookieName()); err == nil && old.Value != "" {
+		if err := a.store.DeleteSession(r.Context(), tokenKey(old.Value)); err != nil {
+			slog.Warn("delete replaced session", "err", err)
+		}
+	}
+
 	http.SetCookie(w, &http.Cookie{
 		Name:     a.cookieName(),
 		Value:    token,
