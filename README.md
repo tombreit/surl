@@ -32,6 +32,7 @@ are never reissued, so a link issued today keeps resolving.
   - [Container image](#container-image)
   - [As a service](#as-a-service)
   - [Behind Apache 2.4](#behind-apache-24)
+  - [Trusted proxies](#trusted-proxies)
   - [The surl command](#the-surl-command)
   - [Backups and restore](#backups-and-restore)
   - [Smoke test](#smoke-test)
@@ -289,7 +290,7 @@ Everything is read from the environment:
 | `SURL_BASE_URL` | `http://127.0.0.1:8080` | Public origin. **Every short link and every QR code encodes this**, and it is never taken from the `Host` header |
 | `SURL_ADMIN_BASE_URL` | — | Only if the backend is served from a different name than the short domain |
 | `SURL_SECURE_COOKIES` | `1` | Set to `0` only when serving over plain http |
-| `SURL_TRUSTED_PROXIES` | loopback | Proxies whose `X-Forwarded-For` is believed when failed sign-ins are counted per address. Addresses and CIDR ranges, comma-separated, or `none` when nothing sits in front. Never a range users sign in from |
+| `SURL_TRUSTED_PROXIES` | loopback | The address your reverse proxy connects to surl from. Addresses and CIDR ranges, comma-separated, or `none`. See [Trusted proxies](#trusted-proxies) |
 | `SURL_LOG_LEVEL` | `info` | `debug`, `info`, `warn`, `error` |
 | `SURL_SLUG_LENGTH` | `7` | 32⁷ ≈ 3.4 × 10¹⁰ names |
 | `SURL_BACKUP_KEEP` | `14` | Snapshots to keep |
@@ -487,16 +488,9 @@ Why each part is there:
   letters, such as `/managers`.
 - **No `X-Forwarded-*` headers to set.** surl never builds a URL from the
   request: every short link and QR code comes from `SURL_BASE_URL`. The one
-  header it reads, `X-Forwarded-For`, is appended by `mod_proxy_http` unasked,
-  and it is used only to count failed sign-ins per address. Apache on the same
-  host, talking to surl over loopback, is covered by the default
-  `SURL_TRUSTED_PROXIES`. Anything else, such as a container network or a load
-  balancer in front of Apache, has to be named there, by its own address and
-  not by a range your users sign in from: a trusted client could write any
-  address into the header. surl logs a warning naming the peer when the header
-  arrives from one it does not trust, which is how a missing entry shows up.
-  If surl is reachable with nothing in front of it, set
-  `SURL_TRUSTED_PROXIES=none`.
+  header it reads, `X-Forwarded-For`, is appended by `mod_proxy_http` unasked.
+  Which connections surl believes it from is up to you; see
+  [Trusted proxies](#trusted-proxies).
 - **HSTS belongs here**, because only the proxy knows the connection was
   encrypted, and it is what stops a first visit over `http://` from being
   intercepted before the redirect. The `:80` redirect is permanent, but it only
@@ -512,6 +506,47 @@ Why each part is there:
   or keep the default and rotate it away after a few days. Keeping addresses
   for a few days is also what lets something like fail2ban turn away a client
   walking the name space with bursts of 404s.
+
+### Trusted proxies
+
+surl counts failed sign-ins per address, to slow down password guessing.
+Behind a reverse proxy every connection arrives from the proxy, so surl reads
+the visitor's real address from the `X-Forwarded-For` header the proxy adds.
+Anyone can send that header, though, so surl believes it only on connections
+from the addresses in `SURL_TRUSTED_PROXIES`.
+
+**The rule: put in the address your proxy connects to surl *from*.** Not your
+users' addresses, and not the server's public address. Prefer single addresses;
+use a range only if nothing but proxies can connect from it, such as a
+container network.
+
+| Setup | `SURL_TRUSTED_PROXIES` |
+|---|---|
+| Apache and surl on the same host, surl listening on `127.0.0.1:8080` (binary, systemd) | leave it unset: the default is loopback |
+| surl in a container with its port published on the host, Apache on the host | the container network's gateway, typically `172.17.0.1` (Docker) or `10.88.0.1` (rootful Podman). Rootless Podman varies: find it as below |
+| Apache on another machine, e.g. `192.0.2.10` | `192.0.2.10` |
+| Load balancer `192.0.2.5` → Apache `192.0.2.10` → surl | `192.0.2.5, 192.0.2.10` |
+| Nothing in front of surl | `none` |
+
+**Finding the address for sure**, in any setup:
+
+1. Start surl with `SURL_TRUSTED_PROXIES` unset.
+2. Sign in once through the proxy. A wrong password is fine.
+3. The log shows the address the proxy connected from:
+   ```
+   level=WARN msg="X-Forwarded-For ignored: the peer is not in SURL_TRUSTED_PROXIES, …" peer=10.88.0.1
+   ```
+4. Set exactly that address, `SURL_TRUSTED_PROXIES=10.88.0.1`, and restart.
+5. Sign in once more. The warning no longer appears.
+
+**The two ways to get it wrong:**
+
+- **Too little**, so the proxy is missing: the warning above appears, and every
+  failed sign-in counts against the proxy's address. Five mistakes by anyone
+  lock everyone out for 15 minutes.
+- **Too much**, such as `10.0.0.0/8` while your users sign in from `10.x`
+  addresses: any of them can put a made-up address in the header and get past
+  the limit.
 
 ### The surl command
 
