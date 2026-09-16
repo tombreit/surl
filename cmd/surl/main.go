@@ -19,6 +19,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"net"
 	"net/http"
 	"os"
 	"os/signal"
@@ -208,12 +209,26 @@ func serve(cfg config.Config) error {
 		IdleTimeout:       120 * time.Second,
 	}
 
+	// Bound before anything says "listening", so a port that is already taken
+	// fails here instead of after a line claiming otherwise.
+	ln, err := net.Listen("tcp", cfg.Listen)
+	if err != nil {
+		return err
+	}
+
+	// url is where a browser on this host reaches the management pages.
+	manageURL := localURL(ln.Addr().String()) + "/manage/"
+	slog.Info("listening",
+		"url", manageURL,
+		"addr", cfg.Listen, "base_url", cfg.BaseURL,
+		"ldap", cfg.LDAP.Configured(), "version", buildVersion(), "commit", revision())
+	if isTerminal(os.Stdout) {
+		printReady(manageURL, cfg.BaseURL)
+	}
+
 	errc := make(chan error, 1)
 	go func() {
-		slog.Info("listening",
-			"addr", cfg.Listen, "base_url", cfg.BaseURL,
-			"ldap", cfg.LDAP.Configured(), "version", buildVersion(), "commit", revision())
-		if err := srv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
+		if err := srv.Serve(ln); err != nil && !errors.Is(err, http.ErrServerClosed) {
 			errc <- err
 		}
 	}()
@@ -243,12 +258,8 @@ func healthcheck() error {
 	if addr == "" {
 		addr = ":8080"
 	}
-	// A bare ":8080" is not dialable; aim the probe at loopback.
-	if strings.HasPrefix(addr, ":") {
-		addr = "127.0.0.1" + addr
-	}
 	client := &http.Client{Timeout: 5 * time.Second}
-	resp, err := client.Get("http://" + addr + "/healthz")
+	resp, err := client.Get(localURL(addr) + "/healthz")
 	if err != nil {
 		return err
 	}
@@ -257,4 +268,37 @@ func healthcheck() error {
 		return fmt.Errorf("healthz returned %s", resp.Status)
 	}
 	return nil
+}
+
+// localURL turns a listen address into one a browser or probe on this host
+// can open. A wildcard address listens everywhere but cannot be dialled, so it
+// becomes loopback. Always http: TLS ends at the reverse proxy, not here.
+func localURL(addr string) string {
+	host, port, err := net.SplitHostPort(addr)
+	if err != nil {
+		return "http://" + addr
+	}
+	if ip := net.ParseIP(host); host == "" || (ip != nil && ip.IsUnspecified()) {
+		host = "127.0.0.1"
+	}
+	return "http://" + net.JoinHostPort(host, port)
+}
+
+// isTerminal reports whether f is a terminal rather than a pipe, a file or
+// the journal. Standard library only: a terminal is a character device.
+func isTerminal(f *os.File) bool {
+	fi, err := f.Stat()
+	return err == nil && fi.Mode()&os.ModeCharDevice != 0
+}
+
+// printReady shows the addresses as a block of their own, the way a
+// development server does, so the one to click is not buried in the log line.
+// Only for a person at a terminal: under systemd or podman the log line above
+// already carries the same address, and a block of plain text would only
+// clutter the journal.
+func printReady(manageURL, baseURL string) {
+	fmt.Printf("\n  surl %s is ready\n\n", buildVersion())
+	fmt.Printf("  ➜  Manage:      %s\n", manageURL)
+	fmt.Printf("  ➜  Short links: %s/\n", baseURL)
+	fmt.Printf("  ➜  press Ctrl+C to stop\n\n")
 }
