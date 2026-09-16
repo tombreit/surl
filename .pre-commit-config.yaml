@@ -61,6 +61,14 @@ repos:
         pass_filenames: false
         files: ^internal/store/
 
+      # The project site carries copies of the stylesheet and fonts.
+      - id: docs-assets
+        name: docs/ copies of static assets are current
+        entry: make check-docs-assets
+        language: system
+        pass_filenames: false
+        files: ^(docs|internal/web/static)/
+
       # Templates and static assets are embedded in the binary and exercised
       # by the tests, so a change to them runs the suite too.
       - id: go-test

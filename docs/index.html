@@ -13,6 +13,7 @@
 <meta property="og:image" content="https://tombreit.github.io/surl/screenshot-light.png">
 <link rel="preload" href="archivo.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="preload" href="martian-mono.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="surl.css">
 <link rel="stylesheet" href="site.css">
 <link rel="icon" href="data:,">
 </head>
@@ -21,13 +22,13 @@
 <header class="masthead">
   <div class="identity"><span class="mark">surl</span></div>
   <p class="tagline">Short, durable links for long web addresses</p>
-  <div class="repo"><a href="https://github.com/tombreit/surl">GitHub</a></div>
+  <div class="session"><a href="https://github.com/tombreit/surl">GitHub</a></div>
 </header>
 
 <main>
 
 <section class="band hero on-field">
-  <h1 class="token"><span class="origin">https://s.example.org/</span><span class="name">k7mq3xw</span></h1>
+  <h1 class="token token--lg fit-30"><span class="origin">https://s.example.org/</span><span class="name">k7mq3xw</span></h1>
   <p class="lede"><strong>A tiny, self-hostable URL shortener.</strong> Short links on your own hardware and your own domain: about 5,000 lines of Go with four dependencies, a SQLite file, and one static binary.</p>
   <p class="actions">
     <a class="button" href="https://github.com/tombreit/surl">Get it on GitHub</a>
@@ -45,7 +46,7 @@
   </figure>
 </section>
 
-<section class="board" aria-labelledby="standout">
+<section class="split" aria-labelledby="standout">
   <div class="cell head start end"><h2 id="standout">What stands out</h2></div>
 
   <div class="cell start">
@@ -82,7 +83,7 @@
   </div>
 </section>
 
-<section class="band does" aria-labelledby="does">
+<section class="band section does" aria-labelledby="does">
   <h2 id="does">What it does</h2>
   <ul>
     <li><strong>Random names</strong> that are lowercase and free of characters that look alike on paper.</li>
@@ -100,7 +101,7 @@
   </ul>
 </section>
 
-<section class="band run on-signal" aria-labelledby="run">
+<section class="band section run on-signal" aria-labelledby="run">
   <h2 id="run">Run it</h2>
   <div class="panels">
     <div>
@@ -121,15 +122,15 @@ SURL_DATA_DIR=/var/lib/surl SURL_BASE_URL=https://s.example.org \
   surl:latest</code></pre>
     </div>
   </div>
-  <p class="note">Needs Go 1.26 or any OCI runtime, a TLS-terminating reverse proxy in front, a directory to keep the database in, and optionally an Active Directory to sign in against. The README covers configuration, Apache, systemd, backups and restore.</p>
+  <p class="note">Needs Go 1.26 or any OCI runtime, a TLS-terminating reverse proxy in front, a directory to keep the database in, and optionally an Active Directory to sign in against. The <a href="https://github.com/tombreit/surl/blob/main/README.md">README</a> covers configuration, Apache, systemd, backups and restore.</p>
 </section>
 
 </main>
 
 <footer class="colophon">
-  <p class="grow">Source: <a href="https://github.com/tombreit/surl">github.com/tombreit/surl</a></p>
+  <p class="help">Source: <a href="https://github.com/tombreit/surl">github.com/tombreit/surl</a></p>
   <p>License: <a href="https://github.com/tombreit/surl/blob/main/LICENSE">EUPL-1.2</a></p>
-  <p>Inspired by <a href="https://codeberg.org/SinTan1729/chhoto-url">chhoto-url</a></p>
+  <p>Inspired by <a href="https://codeberg.org/SinTan1729/chhoto-url">chhoto-url</a> and <a href="https://github.com/shlinkio/shlink">shlink</a></p>
 </footer>
 
 </body>

@@ -9,7 +9,7 @@ DATA    := ./data
 help:
 	@echo "build             compile the binary"
 	@echo "run               run locally; sign in with a local account (surl admin add)"
-	@echo "check             everything the commit hook runs: fmt-check vet tidy-check test"
+	@echo "check             everything the commit hook runs: fmt-check vet tidy-check test check-docs-assets"
 	@echo "fmt               format all Go files (gofmt -w)"
 	@echo "fmt-check         fail if any Go file is not gofmt-formatted"
 	@echo "vet               go vet"
@@ -20,6 +20,8 @@ help:
 	@echo "migration         scaffold a new migration file  (name=...)"
 	@echo "check-migrations  fail if schema.sql and migrations/ have drifted"
 	@echo "migration-sums    record the checksums of migrations/ after adding one"
+	@echo "docs-assets       copy the stylesheet and fonts into docs/ for the project site"
+	@echo "check-docs-assets fail if docs/ holds an outdated copy of them"
 	@echo "image             build the container image"
 	@echo "image-run         run the built image, database on a volume"
 	@echo "clean             remove the binary and the local database"
@@ -56,7 +58,7 @@ run:
 # the Go toolchain is needed for any of them.
 
 .PHONY: check
-check: fmt-check vet tidy-check test
+check: fmt-check vet tidy-check test check-docs-assets
 
 # Go files of this module only: like `go build ./...`, skip directories that
 # start with a dot — .git, and .venv/, where pip-installed packages may carry
@@ -142,6 +144,24 @@ check-migrations:
 .PHONY: migration-sums
 migration-sums:
 	cd $(MIGRATIONS) && sha256sum *.sql > SUMS
+
+# --- project site ------------------------------------------------------------
+#
+# docs/ is served as it is by GitHub Pages, which follows no symlink out of it,
+# and go:embed cannot reach into docs/ either. So the site gets copies of the
+# application's stylesheet and fonts, and the commit hook refuses a stale copy.
+
+DOCS_ASSETS := surl.css archivo.woff2 archivo-OFL.txt martian-mono.woff2 martian-mono-OFL.txt
+
+.PHONY: docs-assets
+docs-assets:
+	cd internal/web/static && cp $(DOCS_ASSETS) ../../../docs/
+
+.PHONY: check-docs-assets
+check-docs-assets:
+	@for f in $(DOCS_ASSETS); do \
+		cmp -s internal/web/static/$$f docs/$$f || { echo "docs/$$f differs from internal/web/static/$$f (run: make docs-assets)"; exit 1; }; \
+	done
 
 # --- container --------------------------------------------------------------
 #

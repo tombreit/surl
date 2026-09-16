@@ -111,7 +111,6 @@ body {
 }
 
 main { flex: 1 0 auto; display: flex; flex-direction: column; }
-main > * { flex: none; }
 
 /* A page that is nothing but its hero — sign-in, signed out, an error — lets
    the hero run down to the footer, so the board has no blank lower half. */
@@ -202,7 +201,7 @@ h3 {
   border-bottom: var(--rule-heavy);
 }
 
-.masthead > * {
+.identity, .tagline, .whoami, .session {
   display: flex;
   align-items: center;
   min-height: 4.75rem;
@@ -263,10 +262,13 @@ a.mark:hover { text-decoration: underline; text-decoration-thickness: 3px; }
 }
 
 .session form { display: flex; height: 100%; margin: 0; }
+.session a { display: flex; align-items: center; text-decoration: none; }
 
 /* Signing out is a whole cell of the board, like the blueprint's menu items:
-   a large target, and the one place the header answers to a pointer. */
-.session button {
+   a large target, and the one place the header answers to a pointer. The
+   project site puts a link in the same cell. */
+.session button,
+.session a {
   height: 100%;
   min-height: 4.75rem;
   padding: 0 1.5rem;
@@ -275,12 +277,12 @@ a.mark:hover { text-decoration: underline; text-decoration-thickness: 3px; }
   color: var(--ink);
   font-weight: 600;
 }
-.session button:hover { background: var(--field); color: #000; }
-.session button:focus-visible { outline-offset: -5px; }
+.session button:hover, .session a:hover { background: var(--field); color: #000; }
+.session button:focus-visible, .session a:focus-visible { outline-offset: -5px; }
 
 @media (max-width: 40rem) {
-  .masthead > * { min-height: 3.75rem; }
-  .session button { min-height: 3.75rem; }
+  .identity, .tagline, .whoami, .session { min-height: 3.75rem; }
+  .session button, .session a { min-height: 3.75rem; }
   .identity { flex-grow: 1; order: 1; }
   .session  { order: 2; }
   .tagline  { order: 3; flex-basis: 100%; }

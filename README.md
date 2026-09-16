@@ -743,3 +743,4 @@ important test in the repository; the comment above it says why.
 ## Inspiration
 
 - <https://codeberg.org/SinTan1729/chhoto-url>
+- <https://github.com/shlinkio/shlink>
