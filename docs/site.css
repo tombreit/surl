@@ -99,6 +99,14 @@ p code, li code {
   gap: 1.5rem 2rem;
 }
 @media (min-width: 60rem) { .run .panels { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+/* Each panel spans a heading row and a commands row shared with its neighbour,
+   so the two terminals start on one line and end on one line. */
+.run .panels > div {
+  display: grid;
+  grid-row: span 2;
+  grid-template-rows: subgrid;
+  row-gap: 0;
+}
 
 .run h3 { margin-bottom: 0.6rem; }
 .run pre {

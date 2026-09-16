@@ -2,13 +2,21 @@
 
 A tiny, self-hostable Short Uniform Resource Locator.
 
-Short links on your own hardware and your own domain. About 5,000 lines of Go
-with four dependencies, a SQLite file, and a 15 MB container image containing
-exactly one executable and one certificate bundle.
+**One binary, a handful of environment variables, one SQLite file.**
 
-It makes no assumptions about where it runs: a binary and a directory to keep
-the database in is the whole of it. How you supervise it, put a proxy in front
-of it, or ship it to a host is deliberately not this repository's business.
+That is the whole installation. There is no database server, no cache, no
+container stack, and no settings panel to click through. Configuration lives in
+the environment, where your unit file already keeps it, and everything surl
+knows lives in one database file, which surl snapshots for you every night. A
+15 MB container image holding exactly one executable and one certificate bundle
+is there if you prefer one, but nothing needs it.
+
+Short links on your own hardware and your own domain, in about 5,000 lines of Go
+with four dependencies.
+
+It makes no assumptions about where it runs. How you supervise it, put a proxy
+in front of it, or ship it to a host is deliberately not this repository's
+business.
 
 **Status: production.** In use at one institution since September 2026. The
 shape is settled, schema changes go through checksummed migrations, and names

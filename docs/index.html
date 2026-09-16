@@ -5,10 +5,10 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="light dark">
 <title>surl — short, durable links on your own domain</title>
-<meta name="description" content="surl is a tiny, self-hostable URL shortener: about 5,000 lines of Go, four dependencies, one SQLite file, one static binary. Active Directory sign-in, your own domain, names that are never reissued.">
+<meta name="description" content="surl is a tiny, self-hostable URL shortener: one binary, a handful of environment variables and one SQLite file, in about 5,000 lines of Go with four dependencies. Active Directory sign-in, your own domain, names that are never reissued.">
 <meta property="og:type" content="website">
 <meta property="og:title" content="surl — short, durable links on your own domain">
-<meta property="og:description" content="A tiny, self-hostable URL shortener with Active Directory sign-in, custom names and a 15 MB container image.">
+<meta property="og:description" content="A tiny, self-hostable URL shortener: one binary, a handful of environment variables, one SQLite file. Active Directory sign-in and custom names.">
 <meta property="og:url" content="https://tombreit.github.io/surl/">
 <meta property="og:image" content="https://tombreit.github.io/surl/screenshot-light.png">
 <link rel="preload" href="archivo.woff2" as="font" type="font/woff2" crossorigin>
@@ -29,7 +29,7 @@
 
 <section class="band hero on-field">
   <h1 class="token token--lg fit-30"><span class="origin">https://s.example.org/</span><span class="name">k7mq3xw</span></h1>
-  <p class="lede"><strong>A tiny, self-hostable URL shortener.</strong> Short links on your own hardware and your own domain: about 5,000 lines of Go with four dependencies, a SQLite file, and one static binary.</p>
+  <p class="lede"><strong>A tiny, self-hostable URL shortener.</strong> One binary, a handful of environment variables, one SQLite file. No database server, no container stack, no settings panel: about 5,000 lines of Go with four dependencies.</p>
   <p class="actions">
     <a class="button" href="https://github.com/tombreit/surl">Get it on GitHub</a>
     <a class="button ghost" href="https://github.com/tombreit/surl#readme">Read the README</a>
@@ -67,8 +67,8 @@
   </div>
   <div class="cell end">
     <span class="no">04</span>
-    <h3>One binary, a 15 MB image</h3>
-    <p>A static Go executable with no runtime to install. The container image is built <code>FROM scratch</code>: one executable and one certificate bundle, no shell, no package manager. It runs read-only, unprivileged, with every capability dropped.</p>
+    <h3>One binary, a few variables, one file</h3>
+    <p>A static Go executable with no runtime to install. Configuration comes from the environment, or an optional <code>.env</code> beside it, and never from a settings page. Every link lives in one SQLite file, which surl snapshots for you every night. If you'd rather run a container, there is a 15 MB image built <code>FROM scratch</code>: one executable, one certificate bundle, no shell. Nothing needs it.</p>
   </div>
 
   <div class="cell start">
@@ -114,15 +114,17 @@ SURL_DATA_DIR=/var/lib/surl SURL_BASE_URL=https://s.example.org \
   ./surl serve</code></pre>
     </div>
     <div>
-      <h3>As a container</h3>
-<pre><code>podman run -d --name surl \
-  -p 127.0.0.1:8080:8080 -v surl-data:/data \
-  -e SURL_BASE_URL=https://s.example.org \
-  --user 65532:65532 --read-only --cap-drop=ALL --tmpfs /tmp \
-  surl:latest</code></pre>
+      <h3>Or as a container, if you prefer</h3>
+<pre><code><span class="c"># the image, surl:latest</span>
+make image
+podman run -d --name surl -p 127.0.0.1:8080:8080 \
+  -v surl-data:/data -e SURL_BASE_URL=https://s.example.org \
+  surl:latest
+<span class="c"># a local administrator; the password is printed once</span>
+podman exec surl /surl admin add ops-local</code></pre>
     </div>
   </div>
-  <p class="note">Needs Go 1.26 or any OCI runtime, a TLS-terminating reverse proxy in front, a directory to keep the database in, and optionally an Active Directory to sign in against. The <a href="https://github.com/tombreit/surl/blob/main/README.md">README</a> covers configuration, Apache, systemd, backups and restore.</p>
+  <p class="note">Needs Go 1.26 to build (or an OCI runtime, if you prefer the image), a TLS-terminating reverse proxy in front, a directory to keep the database in, and optionally an Active Directory to sign in against. The <a href="https://github.com/tombreit/surl/blob/main/README.md">README</a> covers configuration, Apache, systemd, backups and restore.</p>
 </section>
 
 </main>
