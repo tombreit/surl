@@ -424,6 +424,10 @@ podman run -d --name surl \
   no setting needed: the app then trusts what the host trusts), or mount the
   CA's PEM anywhere and point `SURL_LDAP_CA_FILE` at it; that one is appended
   to the bundle, not substituted.
+- The bundle and Go's certificate checks are fixed when the image is built, so a
+  distrusted CA reaches the container only through a rebuild. Rebuild and replace
+  the image when one is announced. Mounting the host's bundle, as above, picks up
+  the host's roots without a rebuild, but not fixes in Go itself.
 - A domain controller certificate issued by an institutional or
   research-network CA (an AD-internal CA, DFN, the GÉANT community CAs) is
   trusted by every workstation on site and still unknown to the image. Test

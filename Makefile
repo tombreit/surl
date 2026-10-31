@@ -177,7 +177,7 @@ VERSION := $(shell git describe --tags --always --dirty 2>/dev/null || echo dev)
 
 .PHONY: image
 image:
-	$(OCI) build --build-arg VERSION=$(VERSION) --build-arg COMMIT=$(COMMIT) -t surl:latest .
+	$(OCI) build --pull --build-arg VERSION=$(VERSION) --build-arg COMMIT=$(COMMIT) -t surl:latest .
 
 # Run the built image the way any runtime would, with the database on a volume.
 # Nothing here is specific to a host or an orchestrator. Sign in with a local
