@@ -748,6 +748,22 @@ stand-in directory, so they exercise the same SQL and the same middleware the
 service runs. `TestEmptyPasswordRejected` in `internal/auth` is the most
 important test in the repository; the comment above it says why.
 
+### Updating
+
+```bash
+make outdated   # newer Go patch release, newer versions of the modules compiled in
+make upgrade    # raise both, go mod tidy, then make check and make vulncheck
+make vulncheck  # govulncheck: known vulnerabilities that surl's code can reach
+```
+
+The Go toolchain's own `go list -m -u`, `go get` and `go mod tidy` do the work;
+govulncheck is the Go team's scanner, run like staticcheck without touching
+`go.mod`. `make upgrade` moves Go to the newest patch of the release `go.mod`
+names and each module to its newest minor or patch version. A new major version
+of a module, or a new Go release (1.26 to 1.27, which also changes the tag in the
+`Containerfile`), is a change by hand. Nothing reaches a running instance until
+its image is rebuilt and replaced.
+
 ## License
 
 [EUPL-1.2](LICENSE), the European Union Public Licence.

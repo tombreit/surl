@@ -17,6 +17,9 @@ help:
 	@echo "test              run the test suite"
 	@echo "lint              staticcheck, optional and not part of the hook"
 	@echo "hooks             create .venv/ with pre-commit and install the git hook"
+	@echo "outdated          list newer Go patch releases and module versions"
+	@echo "upgrade           raise them, tidy, then run check and vulncheck"
+	@echo "vulncheck         govulncheck: known vulnerabilities surl's code can reach"
 	@echo "migration         scaffold a new migration file  (name=...)"
 	@echo "check-migrations  fail if schema.sql and migrations/ have drifted"
 	@echo "migration-sums    record the checksums of migrations/ after adding one"
@@ -105,6 +108,59 @@ hooks:
 	python3 -m venv .venv
 	.venv/bin/pip install --quiet --upgrade pre-commit
 	.venv/bin/pre-commit install --install-hooks
+
+# --- dependencies -----------------------------------------------------------
+#
+# The Go toolchain's answer to `npm outdated`, `npm update` and `npm audit`.
+# Only minor and patch versions move. A new major version of a module is a new
+# import path, so an edit to the code; a new minor release of Go (1.26 -> 1.27)
+# also needs the golang:1.26 tag in the Containerfile changed. Both stay manual.
+# Whatever moves reaches production only with a rebuilt image (make image).
+
+# The modules whose packages are compiled into surl. `go list -m -u all` would
+# also list modules that only other modules' tests use, which never ship.
+BUILD_MODULES = go list -deps -f '{{with .Module}}{{if not .Main}}{{.Path}}{{end}}{{end}}' ./... | sort -u
+
+# Read-only. go@patch is the newest release of the Go minor version that
+# go.mod names, go@latest the newest release of all.
+.PHONY: outdated
+outdated:
+	@have=$$(go list -m -f '{{.GoVersion}}'); \
+	patch=$$(go list -m -f '{{.Version}}' go@patch); \
+	latest=$$(go list -m -f '{{.Version}}' go@latest); \
+	minor=$$(echo "$$have" | cut -d. -f1,2); \
+	if [ "$$have" = "$$patch" ]; then echo "go $$have: current"; \
+	else echo "go $$have -> $$patch"; fi; \
+	case "$$latest" in "$$minor".*) ;; \
+	*) echo "   go $$latest is out too: a new minor, raised by hand in go.mod and the Containerfile";; \
+	esac
+	@updates=$$(go list -m -u -f '{{if .Update}}{{.Path}} {{.Version}} -> {{.Update.Version}}{{end}}' $$($(BUILD_MODULES))); \
+	if [ -n "$$updates" ]; then echo "$$updates"; else echo "modules: all current"; fi
+
+# go get go@patch raises go.mod's go line to that release. The golang image
+# builds with GOTOOLCHAIN=local, so a stale cached base image then fails the
+# build instead of shipping the old standard library. go get -u ./... moves
+# every module that surl's packages use to its newest minor or patch version.
+.PHONY: upgrade
+upgrade:
+	go get go@patch
+	go get -u ./...
+	go mod tidy
+	@git --no-pager diff --stat go.mod go.sum
+	@$(MAKE) --no-print-directory check vulncheck
+
+# The Go team's vulnerability scanner. It reports only what surl's code can
+# actually reach, in the modules and in the standard library. It runs under the
+# Go release go.mod names, which is the oldest one the image can be built with,
+# so the standard library it judges is the one that ships, not whatever newer
+# Go is installed here (Go fetches that release once and caches it). Not part
+# of the commit hook: it needs the network, and its answer changes without any
+# change to the code.
+GOVULNCHECK_VERSION := v1.10.0
+.PHONY: vulncheck
+vulncheck:
+	GOTOOLCHAIN=go$$(go list -m -f '{{.GoVersion}}') \
+		go run golang.org/x/vuln/cmd/govulncheck@$(GOVULNCHECK_VERSION) ./...
 
 # --- migrations -------------------------------------------------------------
 #
