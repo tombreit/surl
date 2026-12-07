@@ -4,8 +4,8 @@
 /backups/
 /tmp/
 
-# Deployment specifics
-/deploy/
+# Deployment specifics (depp's config dir)
+/depp/
 
 # pre-commit's virtualenv, created by `make hooks`.
 /.venv/
