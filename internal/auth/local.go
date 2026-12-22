@@ -61,7 +61,10 @@ func NewLocal(store LocalStore) *LocalAuthenticator {
 // degraded mode.
 func (l *LocalAuthenticator) Insecure() string { return "" }
 
-func (l *LocalAuthenticator) Authenticate(ctx context.Context, identifier, password string) (model.User, error) {
+// Authenticate never calls reserve. A local account answers to exactly one
+// name, lowercased and trimmed the same way the caller counts it, so the
+// caller's own count is already the account's.
+func (l *LocalAuthenticator) Authenticate(ctx context.Context, identifier, password string, _ Reserve) (model.User, error) {
 	// The same guard as the directory backend. An empty password must never
 	// reach a comparison.
 	username := strings.ToLower(strings.TrimSpace(identifier))

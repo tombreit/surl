@@ -521,7 +521,12 @@ Why each part is there:
 
 ### Trusted proxies
 
-surl counts failed sign-ins per address, to slow down password guessing.
+surl counts failed sign-ins, to slow down password guessing and to keep it from
+locking accounts in the directory: 5 per account and 20 per address within 15
+minutes. An account is counted under its own name, whichever way it was typed,
+and an IPv6 address by its /64 network. A correct sign-in clears the account's
+count but not the address's.
+
 Behind a reverse proxy every connection arrives from the proxy, so surl reads
 the visitor's real address from the `X-Forwarded-For` header the proxy adds.
 Anyone can send that header, though, so surl believes it only on connections
@@ -554,7 +559,7 @@ container network.
 **The two ways to get it wrong:**
 
 - **Too little**, so the proxy is missing: the warning above appears, and every
-  failed sign-in counts against the proxy's address. Five mistakes by anyone
+  failed sign-in counts against the proxy's address. Twenty mistakes by anyone
   lock everyone out for 15 minutes.
 - **Too much**, such as `10.0.0.0/8` while your users sign in from `10.x`
   addresses: any of them can put a made-up address in the header and get past

@@ -31,7 +31,22 @@ var (
 	// because "you are not authorised" is actionable and "wrong password" is
 	// not.
 	ErrNotAuthorised = errors.New("account is not a member of the required group")
+
+	// ErrTooManyAttempts means Reserve refused the account, so the password was
+	// never tried.
+	ErrTooManyAttempts = errors.New("too many failed sign-in attempts for this account")
 )
+
+// Reserve counts one attempt against an account and reports whether it may go
+// ahead.
+//
+// A backend calls it with the account's own name, once that is known and
+// before the password is tried. The caller has only the name as it was typed,
+// and one directory account answers to several: the account name, the mail
+// address, and every spelling Active Directory considers equal, which includes
+// accented letters. Counting only what was typed would give each of those a
+// fresh set of guesses at the same password.
+type Reserve func(account string) bool
 
 // adInChain is Active Directory's LDAP_MATCHING_RULE_IN_CHAIN. It resolves
 // nested group membership on the domain controller in a single round trip.
@@ -42,9 +57,10 @@ var (
 const adInChain = "1.2.840.113556.1.4.1941"
 
 // Authenticator verifies a username and password. The context is the
-// request's, so a sign-in the browser has given up on is not pursued.
+// request's, so a sign-in the browser has given up on is not pursued. reserve
+// must not be nil: leaving the limit out has to fail loudly, not silently.
 type Authenticator interface {
-	Authenticate(ctx context.Context, identifier, password string) (model.User, error)
+	Authenticate(ctx context.Context, identifier, password string, reserve Reserve) (model.User, error)
 	// Insecure reports whether the backend is running in a mode that must be
 	// visible to the user, so the UI can show a warning banner.
 	Insecure() string
@@ -219,7 +235,7 @@ func (c LDAPConfig) dial(ctx context.Context) (*ldap.Conn, error) {
 // The flow is: bind as the service account, search for the user, rebind as that
 // user on a second connection to check the password, then verify group
 // membership back on the service connection.
-func (c LDAPConfig) Authenticate(ctx context.Context, identifier, password string) (model.User, error) {
+func (c LDAPConfig) Authenticate(ctx context.Context, identifier, password string, reserve Reserve) (model.User, error) {
 	// ---------------------------------------------------------------------
 	// GUARD — DO NOT REMOVE.
 	//
@@ -304,6 +320,13 @@ func (c LDAPConfig) Authenticate(ctx context.Context, identifier, password strin
 			slog.Info("login rejected: account is disabled in AD", "identifier", identifier)
 			return model.User{}, ErrInvalidCredentials
 		}
+	}
+
+	// 2c. Count the attempt against the account that was found, whatever name
+	//     was typed to find it. This has to come before the bind below: that is
+	//     the step Active Directory counts towards locking the account.
+	if !reserve(username) {
+		return model.User{}, ErrTooManyAttempts
 	}
 
 	// 3. Verify the password on a SEPARATE connection. Rebinding svc as the

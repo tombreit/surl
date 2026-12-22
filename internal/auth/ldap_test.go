@@ -38,7 +38,7 @@ func TestEmptyPasswordRejected(t *testing.T) {
 		{"whitespace username", "   ", "hunter2"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			_, err := c.Authenticate(context.Background(), tc.user, tc.pass)
+			_, err := c.Authenticate(context.Background(), tc.user, tc.pass, allow)
 			if !errors.Is(err, ErrInvalidCredentials) {
 				t.Fatalf("got %v, want ErrInvalidCredentials (the empty-password guard is gone)", err)
 			}

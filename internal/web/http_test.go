@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"net/http/cookiejar"
 	"net/http/httptest"
+	"net/netip"
 	"net/url"
 	"path"
 	"regexp"
@@ -100,14 +101,22 @@ func newTestServerWith(t *testing.T, seed func(*store.Store), brand config.Brand
 const testPassword = "test"
 
 // testDirectory stands in for Active Directory: any username signs in with
-// testPassword, and "alice" and "admin" are in the administrator group.
+// testPassword, and "alice" and "admin" are in the administrator group. As in
+// the real one, an account also answers to its mail address, and the attempt
+// is reserved under the account's own name before the password is looked at.
 type testDirectory struct{}
 
 func (testDirectory) Insecure() string { return "" }
 
-func (testDirectory) Authenticate(_ context.Context, identifier, password string) (model.User, error) {
-	username := strings.ToLower(strings.TrimSpace(identifier))
-	if username == "" || password != testPassword {
+func (testDirectory) Authenticate(_ context.Context, identifier, password string, reserve auth.Reserve) (model.User, error) {
+	username, _, _ := strings.Cut(strings.ToLower(strings.TrimSpace(identifier)), "@")
+	if username == "" || password == "" {
+		return model.User{}, auth.ErrInvalidCredentials
+	}
+	if !reserve(username) {
+		return model.User{}, auth.ErrTooManyAttempts
+	}
+	if password != testPassword {
 		return model.User{}, auth.ErrInvalidCredentials
 	}
 	return model.User{
@@ -120,16 +129,22 @@ func (testDirectory) Authenticate(_ context.Context, identifier, password string
 
 func login(t *testing.T, srv *httptest.Server, c *http.Client, user string) {
 	t.Helper()
+	if got := tryLogin(t, srv, c, user, testPassword); got != http.StatusSeeOther {
+		t.Fatalf("login returned %d, want 303", got)
+	}
+}
+
+// tryLogin submits the sign-in form and returns the status code.
+func tryLogin(t *testing.T, srv *httptest.Server, c *http.Client, user, password string) int {
+	t.Helper()
 	resp, err := c.PostForm(srv.URL+"/manage/login", url.Values{
-		"username": {user}, "password": {testPassword},
+		"username": {user}, "password": {password},
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer resp.Body.Close()
-	if resp.StatusCode != http.StatusSeeOther {
-		t.Fatalf("login returned %d, want 303", resp.StatusCode)
-	}
+	resp.Body.Close()
+	return resp.StatusCode
 }
 
 // TestFullJourney walks the path a real user takes.
@@ -350,13 +365,21 @@ func TestLoginLimiterCountsAttempts(t *testing.T) {
 	l := newLoginLimiter()
 	now := time.Now().UTC()
 
-	for range l.max {
+	for range l.maxPerAccount {
 		if !l.Attempt([]string{"user:bob", "ip:192.0.2.1"}, now) {
 			t.Fatal("an attempt under the limit was refused")
 		}
 	}
 	if l.Attempt([]string{"user:bob", "ip:192.0.2.2"}, now) {
-		t.Errorf("%d attempts did not block the account", l.max)
+		t.Errorf("%d attempts did not block the account", l.maxPerAccount)
+	}
+
+	// The address has a higher limit of its own, used up here without naming
+	// an account.
+	for range l.maxPerAddress - l.maxPerAccount {
+		if !l.Attempt([]string{"ip:192.0.2.1"}, now) {
+			t.Fatal("an address was refused under its limit")
+		}
 	}
 
 	// Refused on the address, so the made-up usernames must not be stored:
@@ -379,9 +402,82 @@ func TestLoginLimiterCountsAttempts(t *testing.T) {
 	if !l.Attempt([]string{"user:bob"}, now.Add(l.window+time.Second)) {
 		t.Error("the key was still blocked after the window")
 	}
-	l.Reset([]string{"user:bob", "ip:192.0.2.1", "ip:192.0.2.3"})
-	if n := len(l.attempts); n != 0 {
-		t.Errorf("reset left %d entries in the limiter", n)
+}
+
+// TestSuccessClearsTheAccountNotTheAddress: a correct password ends the count
+// for that account, and gives the address back that one attempt only.
+func TestSuccessClearsTheAccountNotTheAddress(t *testing.T) {
+	l := newLoginLimiter()
+	start := time.Now().UTC()
+
+	keys := []string{"user:bob", "account:bob", "ip:192.0.2.1"}
+	for i := range 3 {
+		if !l.Attempt(keys, start.Add(time.Duration(i)*time.Second)) {
+			t.Fatal("an attempt under the limit was refused")
+		}
+	}
+	l.Succeed(keys, start.Add(2*time.Second))
+
+	for key, want := range map[string]int{"user:bob": 0, "account:bob": 0, "ip:192.0.2.1": 2} {
+		if got := len(l.attempts[key]); got != want {
+			t.Errorf("%s has %d attempts after a success, want %d", key, got, want)
+		}
+	}
+}
+
+// TestOwnSignInDoesNotRefillTheAddress: somebody with an account of their own
+// must not be able to guess at everybody else's for ever by signing in as
+// themselves in between.
+func TestOwnSignInDoesNotRefillTheAddress(t *testing.T) {
+	srv, c := newTestServer(t)
+	limit := newLoginLimiter().maxPerAddress
+
+	for i := range limit {
+		if got := tryLogin(t, srv, c, fmt.Sprintf("victim-%d", i), "guess"); got != http.StatusUnauthorized {
+			t.Fatalf("guess %d answered %d, want 401", i+1, got)
+		}
+		if i%4 == 3 && i+1 < limit {
+			login(t, srv, c, "mallory")
+		}
+	}
+	if got := tryLogin(t, srv, c, "one-more-victim", "guess"); got != http.StatusTooManyRequests {
+		t.Fatalf("guess %d answered %d, want 429", limit+1, got)
+	}
+}
+
+// TestEverySpellingSharesOneAccountLimit: an account reached by name and by
+// mail address is one account, with one set of guesses.
+func TestEverySpellingSharesOneAccountLimit(t *testing.T) {
+	srv, c := newTestServer(t)
+
+	for i := range newLoginLimiter().maxPerAccount {
+		name := []string{"bob", "bob@example.invalid", "BOB@other.invalid"}[i%3]
+		if got := tryLogin(t, srv, c, name, "guess"); got != http.StatusUnauthorized {
+			t.Fatalf("guess %d as %q answered %d, want 401", i+1, name, got)
+		}
+	}
+	// A spelling not used so far, and the right password: refused all the same,
+	// because the password must not be tried any more.
+	if got := tryLogin(t, srv, c, "bob@third.invalid", testPassword); got != http.StatusTooManyRequests {
+		t.Fatalf("a new spelling of a blocked account answered %d, want 429", got)
+	}
+	// Somebody else on the same address is not affected.
+	login(t, srv, c, "carol")
+}
+
+// TestAddressKeyCountsAnIPv6Network: one IPv6 client can pick any address in
+// its /64, so the /64 is what is counted. IPv4 addresses stand for themselves.
+func TestAddressKeyCountsAnIPv6Network(t *testing.T) {
+	key := func(s string) string { return addressKey(netip.MustParseAddr(s)) }
+
+	if key("2001:db8:0:1::1") != key("2001:db8:0:1:ffff::2") {
+		t.Error("two addresses in one /64 are counted separately")
+	}
+	if key("2001:db8:0:1::1") == key("2001:db8:0:2::1") {
+		t.Error("two different /64s are counted together")
+	}
+	if key("192.0.2.1") == key("192.0.2.2") {
+		t.Error("two IPv4 addresses are counted together")
 	}
 }
 
@@ -403,8 +499,8 @@ func TestLoginLimiterHoldsUnderConcurrency(t *testing.T) {
 		}()
 	}
 	wg.Wait()
-	if got := int(allowed.Load()); got != l.max {
-		t.Fatalf("%d concurrent attempts on one account got through, want %d", got, l.max)
+	if got := int(allowed.Load()); got != l.maxPerAccount {
+		t.Fatalf("%d concurrent attempts on one account got through, want %d", got, l.maxPerAccount)
 	}
 }
 

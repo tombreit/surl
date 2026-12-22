@@ -11,6 +11,9 @@ import (
 	"github.com/tombreit/surl/internal/store"
 )
 
+// allow is a Reserve that never refuses, for tests that are not about limits.
+func allow(string) bool { return true }
+
 // fakeLocalStore stands in for the database.
 type fakeLocalStore struct {
 	admins  map[string]*model.LocalAdmin
@@ -48,7 +51,7 @@ func TestLocalAdminSignsIn(t *testing.T) {
 	store := withAdmin(t, "breitner", "correct horse battery staple")
 	local := NewLocal(store)
 
-	user, err := local.Authenticate(context.Background(), "breitner", "correct horse battery staple")
+	user, err := local.Authenticate(context.Background(), "breitner", "correct horse battery staple", allow)
 	if err != nil {
 		t.Fatalf("a correct password was refused: %v", err)
 	}
@@ -63,7 +66,7 @@ func TestLocalAdminSignsIn(t *testing.T) {
 	}
 
 	// The name is matched case-insensitively, like the directory backend.
-	if _, err := local.Authenticate(context.Background(), "  Breitner  ", "correct horse battery staple"); err != nil {
+	if _, err := local.Authenticate(context.Background(), "  Breitner  ", "correct horse battery staple", allow); err != nil {
 		t.Errorf("a differently-cased username was refused: %v", err)
 	}
 }
@@ -74,7 +77,7 @@ func TestLocalAdminSignsIn(t *testing.T) {
 func TestLocalWrongPasswordDoesNotDeferToTheDirectory(t *testing.T) {
 	local := NewLocal(withAdmin(t, "breitner", "correct horse battery staple"))
 
-	_, err := local.Authenticate(context.Background(), "breitner", "wrong")
+	_, err := local.Authenticate(context.Background(), "breitner", "wrong", allow)
 	if !errors.Is(err, ErrInvalidCredentials) {
 		t.Fatalf("got %v, want ErrInvalidCredentials", err)
 	}
@@ -86,7 +89,7 @@ func TestLocalWrongPasswordDoesNotDeferToTheDirectory(t *testing.T) {
 func TestLocalUnknownAccountDefers(t *testing.T) {
 	local := NewLocal(&fakeLocalStore{admins: map[string]*model.LocalAdmin{}})
 
-	_, err := local.Authenticate(context.Background(), "someone", "a password long enough")
+	_, err := local.Authenticate(context.Background(), "someone", "a password long enough", allow)
 	if !errors.Is(err, errUnknownAccount) {
 		t.Fatalf("got %v, want the sentinel that lets the directory be tried", err)
 	}
@@ -102,7 +105,7 @@ func TestLocalLookupFailureDoesNotDefer(t *testing.T) {
 		stubBackend{user: model.User{Username: "breitner"}, called: &reached},
 	}
 
-	_, err := chain.Authenticate(context.Background(), "breitner", "a password long enough")
+	_, err := chain.Authenticate(context.Background(), "breitner", "a password long enough", allow)
 	if err == nil {
 		t.Fatal("the sign-in succeeded while the local accounts could not be read")
 	}
@@ -123,7 +126,7 @@ func TestLocalEmptyPasswordRejected(t *testing.T) {
 		{"empty username", "", "something"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			if _, err := local.Authenticate(context.Background(), tc.user, tc.pass); !errors.Is(err, ErrInvalidCredentials) {
+			if _, err := local.Authenticate(context.Background(), tc.user, tc.pass, allow); !errors.Is(err, ErrInvalidCredentials) {
 				t.Fatalf("got %v, want ErrInvalidCredentials", err)
 			}
 		})
@@ -147,7 +150,7 @@ type stubBackend struct {
 }
 
 func (s stubBackend) Insecure() string { return "" }
-func (s stubBackend) Authenticate(context.Context, string, string) (model.User, error) {
+func (s stubBackend) Authenticate(context.Context, string, string, Reserve) (model.User, error) {
 	*s.called = true
 	return s.user, s.err
 }
@@ -160,7 +163,7 @@ func TestChainPrefersLocalAndFallsThrough(t *testing.T) {
 			stubBackend{user: model.User{Username: "breitner"}, called: &reached},
 		}
 
-		user, err := chain.Authenticate(context.Background(), "breitner", "correct horse battery staple")
+		user, err := chain.Authenticate(context.Background(), "breitner", "correct horse battery staple", allow)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -179,7 +182,7 @@ func TestChainPrefersLocalAndFallsThrough(t *testing.T) {
 			stubBackend{user: model.User{Username: "alice"}, called: &reached},
 		}
 
-		user, err := chain.Authenticate(context.Background(), "alice", "a password long enough")
+		user, err := chain.Authenticate(context.Background(), "alice", "a password long enough", allow)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -197,7 +200,7 @@ func TestChainPrefersLocalAndFallsThrough(t *testing.T) {
 			NewLocal(&fakeLocalStore{admins: map[string]*model.LocalAdmin{}}),
 			stubBackend{err: errUnknownAccount, called: &reached},
 		}
-		if _, err := chain.Authenticate(context.Background(), "nobody", "a password long enough"); !errors.Is(err, ErrInvalidCredentials) {
+		if _, err := chain.Authenticate(context.Background(), "nobody", "a password long enough", allow); !errors.Is(err, ErrInvalidCredentials) {
 			t.Fatalf("got %v, want ErrInvalidCredentials", err)
 		}
 	})

@@ -17,9 +17,9 @@ import (
 // past a local account of the same name.
 type Chain []Authenticator
 
-func (c Chain) Authenticate(ctx context.Context, identifier, password string) (model.User, error) {
+func (c Chain) Authenticate(ctx context.Context, identifier, password string, reserve Reserve) (model.User, error) {
 	for _, backend := range c {
-		user, err := backend.Authenticate(ctx, identifier, password)
+		user, err := backend.Authenticate(ctx, identifier, password, reserve)
 		if errors.Is(err, errUnknownAccount) {
 			continue
 		}

@@ -249,12 +249,15 @@ func (a *App) handleLoginSubmit(w http.ResponseWriter, r *http.Request) {
 	// Reserved before the password is checked, and kept as a failure unless
 	// the answer turns out to be something else; see loginLimiter.Attempt.
 	keys := limiterKeys(username, ip)
-	if !a.limiter.Attempt(keys, now) {
+	tooMany := func() {
 		// Not the username: after a run of failures it is as likely to be a
 		// password typed into the wrong field as an account name.
 		slog.Warn("login rate limited", "ip", ip.String())
 		fail(http.StatusTooManyRequests,
 			"Too many failed sign-in attempts. Please wait a few minutes and try again.")
+	}
+	if !a.limiter.Attempt(keys, now) {
+		tooMany()
 		return
 	}
 
@@ -267,8 +270,22 @@ func (a *App) handleLoginSubmit(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	user, err := a.auth.Authenticate(r.Context(), username, password)
+	// The directory calls this with the account's own name before it tries the
+	// password. From then on that key shares the fate of the others.
+	reserve := func(account string) bool {
+		key := accountKey(account)
+		if !a.limiter.Attempt([]string{key}, now) {
+			return false
+		}
+		keys = append(keys, key)
+		return true
+	}
+
+	user, err := a.auth.Authenticate(r.Context(), username, password, reserve)
 	switch {
+	case errors.Is(err, auth.ErrTooManyAttempts):
+		tooMany()
+		return
 	case errors.Is(err, auth.ErrInvalidCredentials):
 		// The typed name is not recorded. A refused sign-in is where a password
 		// typed into the username field ends up, and the audit trail is kept
@@ -294,7 +311,7 @@ func (a *App) handleLoginSubmit(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	a.limiter.Reset(keys)
+	a.limiter.Succeed(keys, now)
 	if err := a.startSession(w, r, user); err != nil {
 		slog.Error("create session", "err", err)
 		fail(http.StatusInternalServerError, "Could not start a session.")

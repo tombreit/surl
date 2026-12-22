@@ -162,26 +162,45 @@ func (a *App) requireAdmin(next http.HandlerFunc) http.HandlerFunc {
 // throttling is an account-lockout amplifier: anyone on the network could lock
 // out every account in the institute by guessing passwords a handful of times
 // per user.
+//
+// The two kinds of key have limits of their own. An account's is low, because
+// it has to stay below the number of failures that locks the account in the
+// directory. An address may belong to a whole office behind one gateway, so it
+// is allowed more; what its limit stops is one client trying a few passwords
+// on every account in turn.
 type loginLimiter struct {
-	mu       sync.Mutex
-	attempts map[string][]time.Time
-	window   time.Duration
-	max      int
+	mu            sync.Mutex
+	attempts      map[string][]time.Time
+	window        time.Duration
+	maxPerAccount int
+	maxPerAddress int
 }
 
 func newLoginLimiter() *loginLimiter {
 	return &loginLimiter{
-		attempts: make(map[string][]time.Time),
-		window:   15 * time.Minute,
-		max:      5,
+		attempts:      make(map[string][]time.Time),
+		window:        15 * time.Minute,
+		maxPerAccount: 5,
+		maxPerAddress: 20,
 	}
+}
+
+// addressPrefix marks the keys that stand for a client address. Every other
+// key stands for an account.
+const addressPrefix = "ip:"
+
+func (l *loginLimiter) maxFor(key string) int {
+	if strings.HasPrefix(key, addressPrefix) {
+		return l.maxPerAddress
+	}
+	return l.maxPerAccount
 }
 
 // Attempt reserves one attempt on every key, or on none of them, and reports
 // whether it may go ahead.
 //
 // The reservation is made before the password is checked, and it counts as a
-// failure until the caller says otherwise with Reset or Release. Checking first
+// failure until the caller says otherwise with Succeed or Release. Checking first
 // and recording the failure only once the directory had answered left a
 // window as long as a bind: a burst of requests for one account all passed the
 // check before any of them failed, and every one of them reached Active
@@ -208,7 +227,7 @@ func (l *loginLimiter) Attempt(keys []string, now time.Time) bool {
 		} else {
 			l.attempts[key] = kept
 		}
-		if len(kept) >= l.max {
+		if len(kept) >= l.maxFor(key) {
 			allowed = false
 		}
 	}
@@ -228,24 +247,39 @@ func (l *loginLimiter) Release(keys []string, at time.Time) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	for _, key := range keys {
-		ts := l.attempts[key]
-		if i := slices.Index(ts, at); i >= 0 {
-			ts = slices.Delete(ts, i, i+1)
-		}
-		if len(ts) == 0 {
-			delete(l.attempts, key)
-		} else {
-			l.attempts[key] = ts
-		}
+		l.release(key, at)
 	}
 }
 
-// Reset clears the counters after a successful login.
-func (l *loginLimiter) Reset(keys []string) {
+// release does the work of Release for one key. The caller holds the lock.
+func (l *loginLimiter) release(key string, at time.Time) {
+	ts := l.attempts[key]
+	if i := slices.Index(ts, at); i >= 0 {
+		ts = slices.Delete(ts, i, i+1)
+	}
+	if len(ts) == 0 {
+		delete(l.attempts, key)
+	} else {
+		l.attempts[key] = ts
+	}
+}
+
+// Succeed records that the attempt reserved at the given time was a correct
+// sign-in.
+//
+// The account's counters are cleared: whoever knows the password was not
+// guessing it. The address only gets this one attempt back. Clearing it too
+// would let anyone with an account of their own guess at everybody else's
+// without end, by signing in as themselves whenever the limit came close.
+func (l *loginLimiter) Succeed(keys []string, at time.Time) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	for _, key := range keys {
-		delete(l.attempts, key)
+		if strings.HasPrefix(key, addressPrefix) {
+			l.release(key, at)
+		} else {
+			delete(l.attempts, key)
+		}
 	}
 }
 
@@ -277,12 +311,29 @@ func (l *loginLimiter) gc(now time.Time) {
 	}
 }
 
-// limiterKeys returns the identities a login attempt is counted against: the
-// account being targeted, and the address doing the targeting.
+// limiterKeys returns the identities a login attempt is counted against before
+// anything is known about it: the name as typed, and the address it came from.
+// The account the name turns out to mean is added later; see accountKey.
 func limiterKeys(username string, ip netip.Addr) []string {
 	keys := []string{"user:" + strings.ToLower(strings.TrimSpace(username))}
 	if ip.IsValid() {
-		keys = append(keys, "ip:"+ip.String())
+		keys = append(keys, addressKey(ip))
 	}
 	return keys
 }
+
+// addressKey is the limiter key for a client address. An IPv6 client usually
+// has a whole /64 to pick its address from, so the /64 is what gets counted.
+func addressKey(ip netip.Addr) string {
+	if ip.Is6() {
+		if p, err := ip.Prefix(64); err == nil {
+			return addressPrefix + p.String()
+		}
+	}
+	return addressPrefix + ip.String()
+}
+
+// accountKey is the limiter key for a directory account under its own name, as
+// opposed to whatever was typed to reach it. A prefix of its own, so that
+// typing the account name does not count twice on one key.
+func accountKey(account string) string { return "account:" + account }
