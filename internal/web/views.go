@@ -238,10 +238,25 @@ func (a *App) handleLoginSubmit(w http.ResponseWriter, r *http.Request) {
 		})
 	}
 
+	// account is the directory's own name for the account, once the directory
+	// has found one.
+	var account string
+
+	// refused leaves one line per refused sign-in, saying where it came from
+	// and which account it was aimed at: the way to notice guessing, and what
+	// something like fail2ban can act on.
+	//
+	// Never the name as typed: a refused sign-in is where a password typed into
+	// the username field ends up. An account the directory found is not that.
+	refused := func(reason string) {
+		slog.Warn("sign-in refused", "reason", reason, "ip", ip.String(), "account", account)
+	}
+
 	// No directory account name comes anywhere near this long. Refusing it
 	// before it becomes a limiter key keeps a multi-megabyte form field from
 	// being held in memory as one.
 	if len(username) > maxUsernameLen {
+		refused("username too long")
 		fail(http.StatusUnauthorized, "That username or password was not accepted.")
 		return
 	}
@@ -250,9 +265,7 @@ func (a *App) handleLoginSubmit(w http.ResponseWriter, r *http.Request) {
 	// the answer turns out to be something else; see loginLimiter.Attempt.
 	keys := limiterKeys(username, ip)
 	tooMany := func() {
-		// Not the username: after a run of failures it is as likely to be a
-		// password typed into the wrong field as an account name.
-		slog.Warn("login rate limited", "ip", ip.String())
+		refused("rate limited")
 		fail(http.StatusTooManyRequests,
 			"Too many failed sign-in attempts. Please wait a few minutes and try again.")
 	}
@@ -272,8 +285,9 @@ func (a *App) handleLoginSubmit(w http.ResponseWriter, r *http.Request) {
 
 	// The directory calls this with the account's own name before it tries the
 	// password. From then on that key shares the fate of the others.
-	reserve := func(account string) bool {
-		key := accountKey(account)
+	reserve := func(name string) bool {
+		account = name
+		key := accountKey(name)
 		if !a.limiter.Attempt([]string{key}, now) {
 			return false
 		}
@@ -287,6 +301,7 @@ func (a *App) handleLoginSubmit(w http.ResponseWriter, r *http.Request) {
 		tooMany()
 		return
 	case errors.Is(err, auth.ErrInvalidCredentials):
+		refused("invalid credentials")
 		// The typed name is not recorded. A refused sign-in is where a password
 		// typed into the username field ends up, and the audit trail is kept
 		// in every nightly snapshot. unrecognisedActor still records that it
@@ -297,6 +312,7 @@ func (a *App) handleLoginSubmit(w http.ResponseWriter, r *http.Request) {
 		return
 	case errors.Is(err, auth.ErrNotAuthorised):
 		a.limiter.Release(keys, now)
+		refused("not in required group")
 		a.audit(r.Context(), now, strings.ToLower(username), "login_denied", "", "not in required group")
 		// A correct password with the wrong group deserves an actionable
 		// message; a wrong password must not get one.
@@ -327,8 +343,8 @@ func (a *App) handleLoginSubmit(w http.ResponseWriter, r *http.Request) {
 const unrecognisedActor = "(unrecognised)"
 
 // audit appends to the trail. A failure cannot fail the sign-in it records,
-// but it must not vanish either: the trail is the one place a refused attempt
-// is kept.
+// but it must not vanish either: the log says more about a refused attempt, but
+// is gone after a while, and the trail keeps it for longer.
 func (a *App) audit(ctx context.Context, at time.Time, actor, action, slug, detail string) {
 	if err := a.store.AddEvent(ctx, at, actor, action, slug, detail); err != nil {
 		slog.Warn("audit trail write failed", "action", action, "actor", actor, "err", err)

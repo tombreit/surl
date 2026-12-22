@@ -85,7 +85,8 @@
     </p>
   {{ end }}
   <p class="license">License: <a href="https://interoperable-europe.ec.europa.eu/sites/default/files/custom-page/attachment/2020-03/EUPL-1.2%20EN.txt">EUPL-1.2</a></p>
-  <p class="build">{{ with .Build.URL }}Version: <a class="mono" href="{{ . }}">{{ $.Build.Rev }}</a>{{ else }}<span class="mono">{{ .Build.Rev }}</span>{{ end }}</p>
+  {{/* Only set in the backend and for somebody signed in; see render. */}}
+  {{ with .Build }}<p class="build">{{ if .URL }}Version: <a class="mono" href="{{ .URL }}">{{ .Rev }}</a>{{ else }}<span class="mono">{{ .Rev }}</span>{{ end }}</p>{{ end }}
 </footer>
 
 <script type="module" src="{{ asset "surl.js" }}"></script>

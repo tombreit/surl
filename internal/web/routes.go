@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"net/http"
 	"runtime/debug"
+	"strings"
 	"sync"
 	"time"
 
@@ -133,7 +134,16 @@ func (a *App) routes() []route {
 func (a *App) Handler() http.Handler {
 	mux := http.NewServeMux()
 	for _, rt := range a.routes() {
-		mux.HandleFunc(rt.pattern, rt.handler)
+		var h http.Handler = rt.handler
+		// Only a route that takes a form gets to parse one. All of those are
+		// under /manage/, which the proxy keeps to trusted networks, so what a
+		// stranger posts to a public path is refused by the mux with its body
+		// and its Content-Type unread. Written as "not GET" so that a route
+		// added later is limited unless it plainly needs no limit.
+		if !strings.HasPrefix(rt.pattern, http.MethodGet+" ") {
+			h = limitBody(h)
+		}
+		mux.Handle(rt.pattern, h)
 	}
 
 	// Cross-origin protection is the Go 1.25 standard-library CSRF defence. It
@@ -160,7 +170,7 @@ func (a *App) Handler() http.Handler {
 		http.Error(w, "cross-origin request denied", http.StatusForbidden)
 	}))
 
-	return a.logging(a.recoverPanics(cop.Handler(a.securityHeaders(limitBody(mux)))))
+	return a.logging(a.recoverPanics(cop.Handler(a.securityHeaders(mux))))
 }
 
 // recoverPanics turns a panicking handler into a logged 500.
@@ -202,8 +212,8 @@ func (a *App) recoverPanics(next http.Handler) http.Handler {
 // the unauthenticated sign-in form above all, from being read at all.
 const maxBodyBytes = 64 << 10
 
-// limitBody reads the form of every request that carries one, within
-// maxBodyBytes, before any handler sees it.
+// limitBody reads the form of a request that carries one, within maxBodyBytes,
+// before the handler sees it.
 //
 // Parsing it here rather than leaving it to FormValue is what makes an
 // oversized request an error: FormValue discards the parse error, so a

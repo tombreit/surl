@@ -231,6 +231,11 @@ processing activities. This describes the program; it is not legal advice.
 - **The one place visitors' addresses do appear is the reverse proxy's access
   log**, which is outside surl. Either log without the address or rotate the
   log away after a few days; see [Behind Apache 2.4](#behind-apache-24).
+- **Refused sign-ins are logged with their address**, and with the account if
+  the directory knew it, never with the name as typed. This is surl's own log
+  (standard output, so usually the journal), and how long it is kept is up to
+  the host. Look for `msg="sign-in refused"`: many accounts from one address, or
+  one account over days, is somebody guessing.
 - **People who sign in.** Every link records who created it: their account
   name, display name and e-mail address, copied from the directory at the time.
   That is kept as long as the link exists, and deliberately outlives the

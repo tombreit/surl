@@ -1,6 +1,7 @@
 package web
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -8,6 +9,7 @@ import (
 	"html"
 	"html/template"
 	"io"
+	"log/slog"
 	"net/http"
 	"net/http/cookiejar"
 	"net/http/httptest"
@@ -1674,6 +1676,88 @@ func TestOversizedRequestsAreRefused(t *testing.T) {
 		if resp.StatusCode != want {
 			t.Errorf("notes of %d characters answered %d, want %d", n, resp.StatusCode, want)
 		}
+	}
+}
+
+// TestPublicPathsNeverParseAForm: the public half of the service takes no forms,
+// so nothing a stranger posts there may reach the form parser. Both requests
+// below are ones the parser would answer itself, with 413 and 400.
+func TestPublicPathsNeverParseAForm(t *testing.T) {
+	srv, c := newTestServer(t)
+
+	for _, p := range []string{"/", "/abc", "/qr/abc", "/healthz", "/no/such/path"} {
+		for name, req := range map[string]struct{ contentType, body string }{
+			"oversized body":         {"application/x-www-form-urlencoded", "a=" + strings.Repeat("x", maxBodyBytes)},
+			"malformed content type": {"application/x-www-form-urlencoded; =", "a=b"},
+		} {
+			resp, err := c.Post(srv.URL+p, req.contentType, strings.NewReader(req.body))
+			if err != nil {
+				t.Fatal(err)
+			}
+			resp.Body.Close()
+			if resp.StatusCode != http.StatusMethodNotAllowed {
+				t.Errorf("POST %s with %s answered %d, want 405", p, name, resp.StatusCode)
+			}
+		}
+	}
+}
+
+// TestPublicRoutesOnlyAnswerGET is what the test above rests on: a route that
+// takes a form belongs in the backend, behind the proxy's network restriction.
+func TestPublicRoutesOnlyAnswerGET(t *testing.T) {
+	for _, rt := range (&App{}).routes() {
+		if rt.zone == zonePublic && !strings.HasPrefix(rt.pattern, "GET ") {
+			t.Errorf("public route %q accepts something other than GET", rt.pattern)
+		}
+	}
+}
+
+// TestVersionIsNotPublic: the footer names the running commit to the people who
+// run and use the backend, not to whoever tries an address.
+func TestVersionIsNotPublic(t *testing.T) {
+	srv, c := newTestServer(t)
+	const marker = `class="build"`
+
+	if page := get(t, c, srv.URL+"/no-such-link"); strings.Contains(page, marker) {
+		t.Error("the public 404 page names the version")
+	}
+	if page := get(t, c, srv.URL+"/manage/login"); !strings.Contains(page, marker) {
+		t.Error("the sign-in page does not name the version")
+	}
+	login(t, srv, c, "bob")
+	if page := get(t, c, srv.URL+"/no-such-link"); !strings.Contains(page, marker) {
+		t.Error("a signed-in person does not see the version on a 404 page")
+	}
+}
+
+// TestRefusedSignInIsLogged: a refusal can be traced to an address and to the
+// account it was aimed at, and never repeats what was typed, which may be a
+// password.
+func TestRefusedSignInIsLogged(t *testing.T) {
+	srv, c := newTestServer(t)
+
+	var log bytes.Buffer
+	old := slog.Default()
+	slog.SetDefault(slog.New(slog.NewTextHandler(&log, nil)))
+	t.Cleanup(func() { slog.SetDefault(old) })
+
+	const typed = "bob@hunter2.invalid"
+	for range newLoginLimiter().maxPerAccount {
+		tryLogin(t, srv, c, typed, "guess")
+	}
+	tryLogin(t, srv, c, "bob", "guess")
+
+	out := log.String()
+	for _, want := range []string{
+		`msg="sign-in refused" reason="invalid credentials" ip=127.0.0.1 account=bob`,
+		`msg="sign-in refused" reason="rate limited" ip=127.0.0.1 account=bob`,
+	} {
+		if !strings.Contains(out, want) {
+			t.Errorf("the log lacks %q:\n%s", want, out)
+		}
+	}
+	if strings.Contains(out, "hunter2") {
+		t.Errorf("the log repeats the name as typed:\n%s", out)
 	}
 }
 
