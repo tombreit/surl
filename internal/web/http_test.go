@@ -1712,21 +1712,38 @@ func TestPublicRoutesOnlyAnswerGET(t *testing.T) {
 	}
 }
 
-// TestVersionIsNotPublic: the footer names the running commit to the people who
-// run and use the backend, not to whoever tries an address.
+// TestVersionIsNotPublic: the footer names the running commit to somebody signed
+// in, not to whoever tries an address or has only got as far as the sign-in page.
 func TestVersionIsNotPublic(t *testing.T) {
 	srv, c := newTestServer(t)
 	const marker = `class="build"`
 
-	if page := get(t, c, srv.URL+"/no-such-link"); strings.Contains(page, marker) {
-		t.Error("the public 404 page names the version")
+	for _, path := range []string{"/no-such-link", "/manage/login", "/manage/no-such-page"} {
+		if page := get(t, c, srv.URL+path); strings.Contains(page, marker) {
+			t.Errorf("%s names the version to somebody not signed in", path)
+		}
 	}
-	if page := get(t, c, srv.URL+"/manage/login"); !strings.Contains(page, marker) {
-		t.Error("the sign-in page does not name the version")
+	resp, err := c.PostForm(srv.URL+"/manage/login", url.Values{"username": {"bob"}, "password": {"wrong"}})
+	if err != nil {
+		t.Fatal(err)
 	}
+	defer resp.Body.Close()
+	page, err := io.ReadAll(resp.Body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if resp.StatusCode != http.StatusUnauthorized {
+		t.Fatalf("refused sign-in answered %d, want 401", resp.StatusCode)
+	}
+	if strings.Contains(string(page), marker) {
+		t.Error("a refused sign-in names the version")
+	}
+
 	login(t, srv, c, "bob")
-	if page := get(t, c, srv.URL+"/no-such-link"); !strings.Contains(page, marker) {
-		t.Error("a signed-in person does not see the version on a 404 page")
+	for _, path := range []string{"/manage/", "/no-such-link"} {
+		if page := get(t, c, srv.URL+path); !strings.Contains(page, marker) {
+			t.Errorf("%s does not name the version to somebody signed in", path)
+		}
 	}
 }
 

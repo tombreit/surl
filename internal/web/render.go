@@ -148,15 +148,18 @@ func (a *App) render(w http.ResponseWriter, r *http.Request, status int, name st
 	data["User"] = u
 	data["LoggedIn"] = loggedIn
 	data["BaseURL"] = a.cfg.BaseURL
-	// Both are shown in the backend and to anyone signed in — the people who can do
-	// something about it. A visitor who followed a printed link to a 410 page
-	// does not need to hear about the authentication backend.
+	// Shown in the backend and to anyone signed in. That includes the sign-in
+	// page: the warning is for whoever is about to type a password there. A
+	// visitor who followed a printed link to a 410 page does not need to hear
+	// about the authentication backend.
 	backend := strings.HasPrefix(r.URL.Path, "/manage/")
 	if loggedIn || backend {
 		data["InsecureWarning"] = a.auth.Insecure()
-		// The exact commit names the exact version of every library in the
-		// binary, and with it whatever has been fixed since. No reason to spell
-		// that out for whoever is trying addresses.
+	}
+	// The exact commit names the exact version of every library in the binary,
+	// and with it whatever has been fixed since. Only for somebody signed in,
+	// so not on the sign-in page either.
+	if loggedIn {
 		data["Build"] = a.build
 	}
 	data["Brand"] = a.brand()
