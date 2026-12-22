@@ -546,6 +546,7 @@ container network.
 |---|---|
 | Apache and surl on the same host, surl listening on `127.0.0.1:8080` (binary, systemd) | leave it unset: the default is loopback |
 | surl in a container with its port published on the host, Apache on the host | the container network's gateway, typically `172.17.0.1` (Docker) or `10.88.0.1` (rootful Podman). Rootless Podman varies: find it as below |
+| The same in rootless Podman with `--network pasta` | the container's *own* address, not a gateway: pasta passes on connections to the host's loopback from it. Give the container a fixed one (`pasta:-a,…`), or it takes over the host's |
 | Apache on another machine, e.g. `192.0.2.10` | `192.0.2.10` |
 | Load balancer `192.0.2.5` → Apache `192.0.2.10` → surl | `192.0.2.5, 192.0.2.10` |
 | Nothing in front of surl | `none` |
